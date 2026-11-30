@@ -1,5 +1,3 @@
-# Tests for ssh.py. Netmiko is faked, so no switch is needed.
-
 from types import SimpleNamespace
 
 import pytest
@@ -26,7 +24,6 @@ def _raise_enable_failure():
 
 
 def _fake_connect_handler_with_failing_enable(calls):
-    # Stands in for netmiko.ConnectHandler and records each disconnect() call.
     def disconnect():
         calls.append("disconnect")
 

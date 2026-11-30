@@ -4,6 +4,8 @@ COLUMN_GROUP_WIDTH = 5
 
 def _get_cell_text(workbook, sheet, coord):
     value = workbook[sheet][coord].value
+    # Some command cells are formulas that point at another tab, such as 400G's hidden
+    # META RMA CMD tab. The command is in the cell they point at.
     if value.startswith("="):
         ref_sheet, ref_coord = value[1:].split("!")
         ref_sheet = ref_sheet.strip("'")   # Excel puts quotes around sheet names with spaces.
@@ -23,7 +25,7 @@ def get_cmds_from_excel(workbook, tab, cell_range):
 
 
 def _trim_to_header(lines, command):
-    # The paste starts at the "Port" line, as a person's paste does.
+    # The paste starts at the "Port" line
     i = 0
     while i < len(lines) and not lines[i].startswith("Port"):
         i += 1
@@ -52,11 +54,12 @@ def _check_line_count(lines, command, lines_per_port):
 #   7060DX4-32-F#show interfaces Et1/1 phy detail | grep -i SN
 #   └── prompt ─┘└──────────── command ──────────────────────┘
 def format_output(prompt, command, lines, special, first, lines_per_port):
-    # See Step in templates.py for what special and lines_per_port mean.
     if special == "header":
         block = _trim_to_header(lines, command)
     else:
         lines = _check_line_count(lines, command, lines_per_port)
+        # In these tabs the formulas expect port 1's output on the first row, with no
+        # command line above it.
         if special == "skip_first_echo" and first:
             block = lines
         else:
@@ -74,7 +77,6 @@ def _paste_block(worksheet, row, col, lines):
 
 
 def paste(worksheet, first_cell, blocks):
-    # The blocks go one after another down the column, as in a PuTTY paste.
     row = worksheet[first_cell].row
     col = worksheet[first_cell].column
     for i in range(len(blocks)):

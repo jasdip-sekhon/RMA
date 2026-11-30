@@ -77,7 +77,6 @@ def _fake_800g_reply_port5_no_module(cmd):
     return reply
 
 
-# Which fake switch answers for each template.
 FAKE_REPLIES = {
     "200G": fake_switch_reply,
     "400G": fake_switch_reply,
@@ -86,7 +85,6 @@ FAKE_REPLIES = {
 
 
 def _fake_recording_switch(sent, reply):
-    # A fake switch that answers with `reply` and records every command in `sent`.
     def send_command(cmd):
         sent.append(cmd)
         return reply(cmd)
@@ -95,7 +93,6 @@ def _fake_recording_switch(sent, reply):
 
 
 def _run_all_steps(key):
-    # Runs every step of one template on a fake switch. Returns the workbook and the commands.
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
     sent = []
     connection = _fake_recording_switch(sent, FAKE_REPLIES[key])

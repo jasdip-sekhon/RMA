@@ -1,5 +1,3 @@
-# Tests for main.py, except _run_steps, which has its own files. No switch is needed.
-
 import os
 import re
 from types import SimpleNamespace
@@ -28,7 +26,6 @@ def _fake_recording_connection(send_command, calls):
 
 
 def _fake_create_connection(connection):
-    # Stands in for ssh.create_connection and always returns the same connection.
     def create_connection(device):
         return connection
 
@@ -36,7 +33,7 @@ def _fake_create_connection(connection):
 
 
 def _skip_switch(template_key, workbook):
-    pass   # Stands in for main._run_on_switch, so no switch is needed.
+    pass
 
 
 # ---------- _parse_args ----------

@@ -1,5 +1,3 @@
-# Tests for templates.py, read against the real master workbooks.
-
 import openpyxl
 
 import excel

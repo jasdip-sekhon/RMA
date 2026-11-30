@@ -16,7 +16,6 @@ SWITCHES = {
     "sonic": {"device_type": "linux", "host": "192.168.11.213", "username": "admin", "password": "password"}
 }
 
-# Results are kept outside the code folder, so people can find them without opening it.
 RESULTS_FOLDER = Path.home() / "Documents" / "RMA results"
 
 

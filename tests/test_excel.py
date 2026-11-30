@@ -1,5 +1,3 @@
-# Tests for excel.py. Each test checks one behaviour and is named after it.
-
 import openpyxl
 import pytest
 

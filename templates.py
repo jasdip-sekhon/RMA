@@ -1,9 +1,7 @@
-# This file lists each Excel template's file and the steps it runs.
-
 from dataclasses import dataclass
 from typing import Optional
 
-# The blank master file for each data rate. The paths are relative to the RMA folder.
+# The paths are relative to the RMA folder.
 TEMPLATE_FILES = {
     "200G": "templates/TH4 Arista command for 200G 2-FR4 testing in Arista TH4_TEMPLATE -.xlsx",
     "400G": "templates/DX5 Arista command for 400G FR4 testing in Arista DX5_TEMPLATE.xlsx",
@@ -11,7 +9,6 @@ TEMPLATE_FILES = {
 }
 
 
-# One step of a template. Data only, and frozen so a row can't be changed by mistake.
 @dataclass(frozen=True)
 class Step:
     tab: str                            # Where the output goes
@@ -35,6 +32,7 @@ TEMPLATES = {
         Step("Step-6 (Line protocol)", "A2:A33", "D2", "skip_first_echo", 20),  # P2 = D2 .. D653
     ],
     "400G": [
+        # The tab names "Step-4 " and "Step-7 " really end in a space in this master.
         #    tab        commands  paste special            lines
         Step("Step-1",  "B3:B34", "G2", None),                     # N2 = G3 .. G65
         Step("Step-2",  "B3:B34", None, None),                     # Clears counters
