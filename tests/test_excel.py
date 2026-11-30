@@ -94,16 +94,25 @@ def test_format_output_any_length_step_with_no_output_gets_one_blank_line():
 
 def test_paste_writes_lines_down_one_column():
     worksheet = openpyxl.Workbook().active
-    excel.paste(worksheet, "G2", ["a", "b", "c"])
+    excel.paste(worksheet, "G2", [["a", "b", "c"]])
     assert worksheet["G2"].value == "a"
     assert worksheet["G3"].value == "b"
     assert worksheet["G4"].value == "c"
     assert worksheet["G5"].value is None
 
 
+def test_paste_stacks_blocks_with_no_gap():
+    worksheet = openpyxl.Workbook().active
+    excel.paste(worksheet, "G2", [["a1", "a2"], ["b1"]])
+    assert worksheet["G2"].value == "a1"
+    assert worksheet["G3"].value == "a2"
+    assert worksheet["G4"].value == "b1"
+    assert worksheet["G5"].value is None
+
+
 def test_paste_keeps_line_starting_with_equals_as_text(tmp_path):
     workbook = openpyxl.Workbook()
-    excel.paste(workbook.active, "A1", ["=== not a formula ==="])
+    excel.paste(workbook.active, "A1", [["=== not a formula ==="]])
     workbook.save(tmp_path / "t.xlsx")
     cell = openpyxl.load_workbook(tmp_path / "t.xlsx").active["A1"]
     assert cell.value == "=== not a formula ==="
@@ -113,7 +122,7 @@ def test_paste_keeps_line_starting_with_equals_as_text(tmp_path):
 def test_paste_placeholder_survives_save_as_blank_text(tmp_path):
     # A formula that points at an empty cell shows 0 in Excel. A " " cell shows blank.
     workbook = openpyxl.Workbook()
-    excel.paste(workbook.active, "A1", [" "])
+    excel.paste(workbook.active, "A1", [[" "]])
     workbook.save(tmp_path / "t.xlsx")
     cell = openpyxl.load_workbook(tmp_path / "t.xlsx").active["A1"]
     assert cell.value == " "

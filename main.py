@@ -20,7 +20,7 @@ SWITCHES = {
 RESULTS_FOLDER = Path.home() / "Documents" / "RMA results"
 
 
-def run_steps(connection, workbook, prompt, steps):
+def _run_steps(connection, workbook, prompt, steps):
     for i in range(len(steps)):
         step = steps[i]
         cmds = excel.get_cmds_from_excel(workbook, step.tab, step.commands)
@@ -33,15 +33,12 @@ def run_steps(connection, workbook, prompt, steps):
                                         step.lines_per_port)
             blocks.append(block)
 
-        if step.paste is None:
-            pass   # The step only runs its commands, such as clearing counters.
-        elif step.special == "columns":
+        if step.special == "columns":
             excel.paste_columns(workbook[step.tab], step.paste, blocks)
+        elif step.paste is not None:
+            excel.paste(workbook[step.tab], step.paste, blocks)
         else:
-            all_lines = []
-            for j in range(len(blocks)):
-                all_lines = all_lines + blocks[j]
-            excel.paste(workbook[step.tab], step.paste, all_lines)
+            pass   # The step only runs its commands, such as clearing counters.
 
 
 def _parse_args():
@@ -54,7 +51,7 @@ def _run_on_switch(template_key, workbook):
     connection = ssh.create_connection(SWITCHES[template_key])
     try:
         prompt = ssh.get_prompt(connection)
-        run_steps(connection, workbook, prompt, templates.TEMPLATES[template_key])
+        _run_steps(connection, workbook, prompt, templates.TEMPLATES[template_key])
     finally:
         ssh.close(connection)
 
@@ -73,7 +70,7 @@ def main():
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[template_key])
     _run_on_switch(template_key, workbook)
     out = _save_copy(template_key, workbook)
-    os.startfile(out)   # Open it in Excel, which must save it once to calculate the Summary.
+    os.startfile(out)
 
 
 if __name__ == "__main__":

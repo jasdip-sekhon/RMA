@@ -64,10 +64,8 @@ def format_output(prompt, command, lines, special, first, lines_per_port):
     return block
 
 
-def paste(worksheet, first_cell, lines):
+def _paste_block(worksheet, row, col, lines):
     # The template is blank, so there is nothing to clear first.
-    row = worksheet[first_cell].row
-    col = worksheet[first_cell].column
     for i in range(len(lines)):
         cell = worksheet.cell(row=row + i, column=col)
         cell.value = lines[i]
@@ -75,9 +73,17 @@ def paste(worksheet, first_cell, lines):
             cell.data_type = "s"   # Keep it as text, or openpyxl saves it as a formula.
 
 
+def paste(worksheet, first_cell, blocks):
+    # The blocks go one after another down the column, as in a PuTTY paste.
+    row = worksheet[first_cell].row
+    col = worksheet[first_cell].column
+    for i in range(len(blocks)):
+        _paste_block(worksheet, row, col, blocks[i])
+        row = row + len(blocks[i])
+
+
 def paste_columns(worksheet, first_cell, blocks):
     row = worksheet[first_cell].row
     col = worksheet[first_cell].column
     for i in range(len(blocks)):
-        cell = worksheet.cell(row=row, column=col + COLUMN_GROUP_WIDTH * i)
-        paste(worksheet, cell.coordinate, blocks[i])
+        _paste_block(worksheet, row, col + COLUMN_GROUP_WIDTH * i, blocks[i])

@@ -1,4 +1,4 @@
-# Tests for main.py, except run_steps, which has its own files. No switch is needed.
+# Tests for main.py, except _run_steps, which has its own files. No switch is needed.
 
 import os
 import re

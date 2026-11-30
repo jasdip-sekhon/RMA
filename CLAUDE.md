@@ -68,7 +68,7 @@ create_connection(SWITCHES[key])     one session for the whole run
 get_prompt(connection)               e.g. "7060DX4-32-F#"
         │
         ▼
-run_steps: for each step (a Step dataclass) in TEMPLATES[key]:       in run order
+_run_steps: for each step (a Step dataclass) in TEMPLATES[key]:       in run order
     cmds = get_cmds_from_excel(wb, step.tab, step.commands)    commands may name a tab
     for j in range(len(cmds)):
         lines = run(connection, cmds[j])      timeout → RuntimeError naming the command
@@ -76,7 +76,7 @@ run_steps: for each step (a Step dataclass) in TEMPLATES[key]:       in run orde
                                     step.lines_per_port))
     paste None        → nothing pasted (run only)
     special "columns" → paste_columns(wb[step.tab], step.paste, blocks)
-    otherwise         → paste(wb[step.tab], step.paste, all blocks joined)
+    otherwise         → paste(wb[step.tab], step.paste, blocks)   blocks stacked down one column
         │
         ▼
 ssh.close(connection)                in finally
@@ -152,6 +152,9 @@ file never has to be chased backwards into another.
   module-level constants (`SWITCHES`, `TEMPLATES`), leading `_` for helpers used only in
   their own file, 4-space indents, two blank lines between top-level functions.
   *(PEP 8)*
+- **Lines are at most 99 characters**, the longer limit PEP 8 allows when a team agrees
+  on it. The one exception is the `SWITCHES` table in `main.py`, which keeps one switch
+  per line. *(PEP 8, Maximum Line Length)*
 - **Comments explain why, not what.** See *Writing* below.
 
 ### Safety rules (MISRA C principles that carry over to Python)
@@ -166,6 +169,9 @@ file never has to be chased backwards into another.
 - **Single point of exit:** one `return`, at the end of the function. Set a result
   variable in each branch and return it once. Raising an exception is allowed anywhere.
   *(MISRA 15.5)*
+- **Every `if … elif` chain ends with `else`,** so the last case is visibly thought about.
+  When that case needs no action, write `else: pass` with a comment saying why. That
+  isn't a dead branch. *(MISRA 15.7)*
 - **No unused code or data:** no dead branches, unused functions, variables, imports, or
   table entries. *(MISRA 2.2, 2.3)*
 - **Every error is handled or raised:** never ignore a failure or a return value that
@@ -188,11 +194,11 @@ file never has to be chased backwards into another.
   time, such as switch output (e.g. the missing `Port` header). *(validate at the
   boundaries; YAGNI)*
 - **Testable without a switch.** Functions that talk to the switch take the connection as
-  an argument (`run_steps(connection, ...)`) so tests can pass a fake. *(dependency
+  an argument (`_run_steps(connection, ...)`) so tests can pass a fake. *(dependency
   injection; test doubles / fakes)*
 - **Design patterns in use** (keep to these; don't add new ones without asking):
   table-driven design (`TEMPLATES`, `TEMPLATE_FILES`, `SWITCHES`), adapter/wrapper
-  (`ssh.py` around Netmiko), dependency injection (`run_steps(connection, ...)`), a
+  (`ssh.py` around Netmiko), dependency injection (`_run_steps(connection, ...)`), a
   pipeline (read commands → run → format → paste), and `main()` as an outline.
 - **Each fact lives in one place.** The data-rate keys (`200G`, `400G`, `800G`) appear in
   three tables: `SWITCHES` in `main.py`, and `TEMPLATE_FILES` and `TEMPLATES` in
@@ -248,9 +254,9 @@ RMA/
     ├── test_excel.py    # one test file per module
     ├── test_ssh.py
     ├── test_templates.py
-    ├── test_main.py     # main.py, except run_steps
+    ├── test_main.py     # main.py, except _run_steps
     ├── test_run_steps.py  # every template's steps on a fake switch
-    ├── test_replay.py   # recorded real output replayed through run_steps
+    ├── test_replay.py   # recorded real output replayed through _run_steps
     └── data/            # 400G_sample.xlsx, 800G_sample.xlsx (masters with sample output)
 ```
 
@@ -328,7 +334,7 @@ no classes; one behaviour per test, named after it; fakes are plain functions in
 several files go in `tests/fakes.py`, which test files import by name (`from fakes import
 ...`). No `conftest.py`, so every helper a test uses is visible in its imports.
 Tests may import netmiko (to fake its errors); app code still may not, outside `ssh.py`.
-Add a `run_steps` test for each new row in `TEMPLATES`. Run `pytest` after every change.
+Add a `_run_steps` test for each new row in `TEMPLATES`. Run `pytest` after every change.
 
 **Test first (TDD: red → green → refactor).** For any new behaviour or template row:
 1. **Red:** write the test first (e.g. the cells a new step's formulas read, found by
@@ -342,7 +348,7 @@ test can fail before trusting it.
 
 **Replay tests** (in `tests/test_replay.py`, part of every `pytest` run): real output a person
 pasted from a real switch is split back into (command → output lines) at the echo lines,
-replayed through `run_steps` into the blank master by a fake switch, and every Summary
+replayed through `_run_steps` into the blank master by a fake switch, and every Summary
 cell is followed through its formulas to the cell it finally reads, which must equal the
 sample. Summary formulas only copy cells, so equal inputs mean an equal Summary; no Excel
 recalculation is needed.
