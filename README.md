@@ -66,6 +66,7 @@ Step-1 (SN) B3:B34: 32 commands
 Step-2 (Clear status) B3:B34: 32 commands
 ...
 Step-6 (Line protocol) A2:A33: 32 commands
+2 port(s) failed and are marked Fail in the Summary
 Saved C:\Users\<you>\Documents\RMA results\200G_20261123_164351.xlsx
 
 Done. The result is open in Excel. Save it once before sharing.
@@ -92,6 +93,18 @@ You can also run it from a terminal in the `RMA` folder:
   results.
 - A port with no module shows as blank in the Summary. Every other port stays on its
   own row.
+- **Yellow cells are failures.** Excel highlights them as soon as the file opens:
+  - Pre-FEC BER of 1E-06 or worse
+  - link status or line protocol that isn't up
+  - a lane whose Tx and Rx power are more than 2 dB apart, in the DOM tab
+
+  These show on the Summary and on each step tab's result column. On 800G, BER and
+  link status are highlighted per lane in `Result-1`.
+- **The `Pass/Fail` column is filled in for you.** Each port that fails any of those
+  checks gets `Fail`, in red. Ports that pass, and ports with no module, stay blank. The
+  window also says how many ports failed. On 800G, Tx/Rx power isn't checked yet.
+- **You can overrule it.** Type `Fail` in any Pass/Fail cell and it turns red, or delete
+  a `Fail` you disagree with.
 
 ## If something goes wrong
 
@@ -105,6 +118,7 @@ If a run stops, nothing is saved. Fix the cause and run it again from the start.
 | `Switch error on: <command> -> % ...`                | The switch rejected the command.                                                                  | Check the command in the template tab named in the message.                                                                              |
 | `Header not found in output of: <command>`           | A table command (DOM, `sho int sta`) returned no table.                                         | Check the switch and the modules, then run again.                                                                                        |
 | `Expected 1 line(s) per port, got 2 from: <command>` | A port printed more lines than the template expects, so its results would land on the wrong rows. | Don't run it again. Report it to whoever maintains this tool, because the switch output has changed and `templates.py` needs updating. |
+| `ValueError: could not convert string to float: ...` | A BER or DOM line didn't have a number where the pass/fail check expected one.                    | Don't run it again. Report it to whoever maintains this tool, because the switch output has changed and `checks.py` needs updating.    |
 | `usage: python main.py 200G\|400G\|800G`               | The data rate was missing or misspelled.                                                          | Run it again with `200G`, `400G` or `800G`.                                                                                        |
 | `FileNotFoundError: ... templates/...`               | It was started from a terminal outside the `RMA` folder.                                        | Use the `Run ... .bat` files, or `cd` into the `RMA` folder first.                                                                 |
 
@@ -128,6 +142,7 @@ access. They take a few seconds. Run them after any change.
 | `templates.py`                                     | Each template's file and, per tab, where commands are read and output goes   |
 | `excel.py`                                         | Reads commands from the workbook, shapes the output, pastes it               |
 | `ssh.py`                                           | Connects to the switch and runs one command                                  |
+| `checks.py`                                        | The pass/fail specs (BER and power limits), and which ports fail them        |
 | `pytest.ini`                                       | Tells pytest where the tests and the code are                                |
 | `requirements.txt`                                 | The Python packages, installed in setup step 4                               |
 | `templates\`                                       | The blank Excel masters. A run reads them and never changes them             |

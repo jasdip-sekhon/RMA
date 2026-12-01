@@ -64,9 +64,10 @@ def fake_switch_reply(cmd):
     elif cmd.endswith("grep -i SN"):
         reply = "  Transceiver SN   SN%02d" % port_of(cmd)
     elif cmd.endswith("grep -i Interface"):
-        reply = "  Interface state  up-%02d" % port_of(cmd)
+        reply = "  Interface state             up                      %02d" % port_of(cmd)
     elif cmd.endswith("grep -i Pre-FEC"):
-        reply = "  Pre-FEC bit error rate  BER-%02d" % port_of(cmd)
+        # A tiny passing rate whose last digits name the port, such as 1.0E-107.
+        reply = "  Pre-FEC bit error rate      1.0E-1%02d" % port_of(cmd)
     elif cmd.endswith("grep -i case"):
         reply = "   Case temperature   temp-%02d" % port_of(cmd)
     elif cmd.endswith("error-correction histogram"):

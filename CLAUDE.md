@@ -11,7 +11,8 @@ pasted output **by fixed row position**.
 This tool does the same thing: open SSH, run each tab's commands in order, and paste the
 output into a copy of the template **exactly where a human would paste it**, so every
 existing formula keeps working. It is a straightforward, sequential, deterministic script.
-Keep it that way: no frameworks, no plugin layers, no parsing/verdict logic unless asked.
+Keep it that way: no frameworks and no plugin layers. The only judging is in `checks.py`,
+which marks failing ports `Fail` against the user's specs (see *Pass/Fail rules*).
 
 One switch per data rate:
 
@@ -39,6 +40,8 @@ There is also a SONiC box (`device_type: linux`) used for SSH testing.
   ordinary exception (naming the host or command) that stops the run with a traceback.
   Helpers never call `SystemExit`; only `main.py` decides how the run ends. Never retry,
   never skip and carry on.
+- **Mark failing ports.** Write `Fail` in the Summary's Pass/Fail column for each port
+  that fails a spec. Leave passing ports and ports with no module blank.
 - **Support all three templates:** 200G (TH4), 400G (DX5), 800G (TH5), chosen on the
   command line (`python main.py 200G`); the file comes from `TEMPLATE_FILES`.
 
@@ -74,12 +77,16 @@ _run_steps: for each step (a Step dataclass) in TEMPLATES[key]:       in run ord
         lines = run(connection, cmds[j])      timeout → RuntimeError naming the command
         blocks.append(format_output(prompt, cmds[j], lines, step.special, j == 0,
                                     step.lines_per_port))
+        if step.check: outputs.append(PortOutput(step.check, j + 1, lines, ...))
     paste None        → nothing pasted (run only)
     special "columns" → paste_columns(wb[step.tab], step.paste, blocks)
     otherwise         → paste(wb[step.tab], step.paste, blocks)   blocks stacked down one column
         │
         ▼
 ssh.close(connection)                in finally
+        │
+        ▼
+_mark_fails(workbook, outputs)       checks.failing_positions → excel.mark_fails (Summary D)
         │
         ▼
 save RESULTS_FOLDER/<key>_<YYYYmmdd_HHMMSS>.xlsx
@@ -96,6 +103,7 @@ os.startfile(out)                    opens it in Excel, which must save it once
 | `templates.py` | each template's file (`TEMPLATE_FILES`) and step table (`TEMPLATES`)       | openpyxl, SSH, the disk; it is plain data only                 |
 | `excel.py`     | openpyxl workbook/worksheet objects: reading commands, formatting, pasting | SSH, the disk (never opens or saves files), choosing a template |
 | `ssh.py`       | netmiko: connecting, enable, getting the prompt, running one command, closing | Excel, templates, the disk, retries                         |
+| `checks.py`    | the pass/fail specs, and which ports fail them, from the raw output lines  | openpyxl, SSH, the disk, cell positions                        |
 
 Only `ssh.py` imports netmiko. Only `main.py` opens or saves files.
 
@@ -104,11 +112,12 @@ Only `ssh.py` imports netmiko. Only `main.py` opens or saves files.
 ```
 main.py ──► templates.py
         ├─► excel.py
-        └─► ssh.py
+        ├─► ssh.py
+        └─► checks.py
 ```
 
-Imports run one way. `templates.py`, `excel.py` and `ssh.py` never import each other or
-anything from `main.py`. Because each of the three depends on nothing else in the
+Imports run one way. `templates.py`, `excel.py`, `ssh.py` and `checks.py` never import
+each other or anything from `main.py`. Because each of them depends on nothing else in the
 project, each can be tested on its own: `excel.py` with an in-memory workbook,
 `templates.py` by reading its rows against the workbook, `ssh.py` against one switch, and `main.py`
 with a fake connection that replays recorded output (see *Testing*). A change in one
@@ -118,7 +127,7 @@ file never has to be chased backwards into another.
 
 - **One purpose per file.** *(Single Responsibility Principle; high cohesion)*
 - **Imports run one way**, so a change is never chased backwards:
-  `main -> {templates, excel, ssh}`. None of those three import each other or
+  `main -> {templates, excel, ssh, checks}`. None of those four import each other or
   anything back from `main`. Only `ssh.py` imports netmiko. *(Acyclic Dependencies
   Principle; layered architecture)*
 - **Before splitting** a group of code into its own file, check the group calls nothing
@@ -153,8 +162,8 @@ file never has to be chased backwards into another.
   their own file, 4-space indents, two blank lines between top-level functions.
   *(PEP 8)*
 - **Lines are at most 99 characters**, the longer limit PEP 8 allows when a team agrees
-  on it. The one exception is the `SWITCHES` table in `main.py`, which keeps one switch
-  per line. *(PEP 8, Maximum Line Length)*
+  on it. The exceptions are the rows of the `SWITCHES` and `TEMPLATES` tables, which keep
+  one entry per line so their columns line up. *(PEP 8, Maximum Line Length)*
 - **Comments explain why, not what.** See *Writing* below.
 
 ### Safety rules (MISRA C principles that carry over to Python)
@@ -246,12 +255,14 @@ RMA/
 ├── templates.py     # per template: its .xlsx file, where each tab's commands are, where output goes
 ├── excel.py         # read commands from the workbook, shape output, paste it back
 ├── ssh.py           # netmiko connection + run one command
+├── checks.py        # the pass/fail specs, and which ports fail them
 ├── requirements.txt # netmiko, openpyxl, pytest
 ├── pytest.ini       # tells pytest the tests are in tests/ and the code is in this folder
 ├── templates/       # blank .xlsx masters (never written to by a run)
 └── tests/
     ├── fakes.py         # fake switch pieces shared by more than one test file
     ├── test_excel.py    # one test file per module
+    ├── test_checks.py
     ├── test_ssh.py
     ├── test_templates.py
     ├── test_main.py     # main.py, except _run_steps
@@ -300,6 +311,28 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   starts with `% ` (how EOS reports a failed command, e.g. `% Invalid input`), so an
   error is never pasted as data or blanked as an empty port.
 
+## Pass/Fail rules
+
+- A step's `check` names what `checks.py` judges in its raw output (the lines from
+  `ssh.run`, before echo lines or placeholders are added). A port fails if any of its
+  lines fails, so one bad lane fails an 800G port.
+  - `"ber"`: last word of the line `>= BER_LIMIT` (1E-06).
+  - `"link"`: the third word of `Interface state ...` isn't `up`.
+  - `"protocol"`: a line says `line protocol is` but not `line protocol is up`. Other
+    `sho int` lines pass.
+  - `"connected"`: a 400G `sho int sta` line doesn't contain the word `connected`.
+  - `"power"`: words 5 and 6 of a DOM line (Tx and Rx) are more than `POWER_LIMIT_DB`
+    (2 dB) apart.
+  - `"module"`: the SN step. A port whose SN output is shorter than `lines_per_port` has
+    no module, and is never marked `Fail`, even though its link reads down.
+- `"connected"` and `"power"` are tables of every port, so each line's `EtN/` gives the
+  port. That equals the position only because 200G and 400G test ports 1 to 32 in order.
+- Positions count in test order, so Summary row = position + 1 on every template.
+- Passing ports and ports with no module stay blank. A person can type over any cell.
+- A line a check can't read (no number where one should be) raises Python's own
+  `ValueError` and stops the run, so a change in the switch output is never hidden.
+- Not yet checked: 800G Tx/Rx power (Result-4) and temperature. See below.
+
 ## Known template issues (flag, don't silently fix)
 
 - **Fixed:** 200G and 400G clear lists skipped ports 5 and 25 (`et4/1`, `et24/1`
@@ -317,6 +350,33 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   and re-split, `Test command` row 12 and Result-5 `AU3`/`AU4` are the 10 cells to change.
 - **Fixed:** the 800G master's Result tabs held sample output; blanked like 400G's
   (Result-5 rows 2–4 kept). The original is `tests/data/800G_sample.xlsx`.
+- **Fixed:** the Summary `Pass/Fail` column (D2:D33) came pre-filled with `Pass` (400G also
+  had `FAIL` and an old RMA number in B2). Blanked by XML edit, because a person types the
+  verdict after checking the results.
+- **Yellow highlights are conditional formatting in the masters**, added by XML edit
+  (one yellow `dxf` in `styles.xml`). The code never colours cells. `checks.py` makes the
+  Pass/Fail verdict with the same limits, and a test fails if the two disagree.
+  The specs come from the user:
+  - Pre-FEC BER `1E-06` or worse (any `xE-07` passes). Summary G (200G, 400G), and
+    Result-1 B per lane on 800G, whose Summary has no BER column.
+  - Link status not up. Summary H (200G `Interface state up`, 400G `connected`), and
+    Result-1 F per lane on 800G.
+  - 200G line protocol not `line protocol is up`. Summary I.
+  - Tx and Rx more than 2 dB apart (exactly 2 passes). The DOM tab's lane rows on 200G
+    and 400G, across D:J so the whole line is yellow. The formula reads `$D5`. It stops
+    at J because a `PORT #` side table starts in column K.
+  - The same rules on each step tab's one-line-per-port column: Step-3 and Step-4
+    column O (200G, 400G) and 200G Step-6 column P. 400G Step-6 P is temperature, so
+    it has no rule.
+  - Each rule reads the number or word out of the pasted line, so it goes blank, not
+    yellow, for echo lines, headers and empty ports. `tests/test_templates.py` checks
+    the rules are present. Excel's colouring was checked by hand on real and sample
+    output.
+  - A typed `Fail` in Summary D2:D33 turns **red** (a second, red `dxf`), matching how
+    people mark failures by hand. The comparison ignores case and spaces. `Pass` stays
+    plain.
+  - Not yet covered: 800G Tx/Rx power (no recorded Result-4 output to write the rule
+    against) and temperature (no spec).
 - 800G `Test command` col H alternates `grep -i Interface` / `grep -i  Interface` (one or
   two spaces) by row; harmless to EOS, sent verbatim.
 - `Et1/1-$` in TH5/DX5 commands is a native EOS range (one command returns all lanes);

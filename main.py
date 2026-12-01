@@ -5,6 +5,7 @@ from pathlib import Path
 
 import openpyxl
 
+import checks
 import excel
 import ssh
 import templates
@@ -20,6 +21,7 @@ RESULTS_FOLDER = Path.home() / "Documents" / "RMA results"
 
 
 def _run_steps(connection, workbook, prompt, steps):
+    outputs = []
     for i in range(len(steps)):
         step = steps[i]
         cmds = excel.get_cmds_from_excel(workbook, step.tab, step.commands)
@@ -31,6 +33,8 @@ def _run_steps(connection, workbook, prompt, steps):
             block = excel.format_output(prompt, cmds[j], lines, step.special, j == 0,
                                         step.lines_per_port)
             blocks.append(block)
+            if step.check is not None:
+                outputs.append(checks.PortOutput(step.check, j + 1, lines, step.lines_per_port))
 
         if step.special == "columns":
             excel.paste_columns(workbook[step.tab], step.paste, blocks)
@@ -38,6 +42,13 @@ def _run_steps(connection, workbook, prompt, steps):
             excel.paste(workbook[step.tab], step.paste, blocks)
         else:
             pass   # The step only runs its commands, such as clearing counters.
+    return outputs
+
+
+def _mark_fails(workbook, outputs):
+    fails = checks.failing_positions(outputs)
+    excel.mark_fails(workbook[templates.PASS_FAIL_TAB], templates.PASS_FAIL_CELL, fails)
+    print(str(len(fails)) + " port(s) failed and are marked Fail in the Summary")
 
 
 def _parse_args():
@@ -50,9 +61,10 @@ def _run_on_switch(template_key, workbook):
     connection = ssh.create_connection(SWITCHES[template_key])
     try:
         prompt = ssh.get_prompt(connection)
-        _run_steps(connection, workbook, prompt, templates.TEMPLATES[template_key])
+        outputs = _run_steps(connection, workbook, prompt, templates.TEMPLATES[template_key])
     finally:
         ssh.close(connection)
+    return outputs
 
 
 def _save_copy(template_key, workbook):
@@ -67,7 +79,8 @@ def _save_copy(template_key, workbook):
 def main():
     template_key = _parse_args()
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[template_key])
-    _run_on_switch(template_key, workbook)
+    outputs = _run_on_switch(template_key, workbook)
+    _mark_fails(workbook, outputs)
     out = _save_copy(template_key, workbook)
     os.startfile(out)
 

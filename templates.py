@@ -16,44 +16,50 @@ class Step:
     paste: Optional[str]                # Top cell of the output, or None to paste nothing
     special: Optional[str] = None       # "skip_first_echo", "header" or "columns"
     lines_per_port: Optional[int] = 1   # Exact lines per port, or None for any length
+    check: Optional[str] = None         # What checks.py judges in the output, if anything
 
+
+# The tool writes "Fail" here for each failing port. Row 2 is the first port tested.
+PASS_FAIL_TAB = "Summary"
+PASS_FAIL_CELL = "D2"
 
 # The steps for each template, in the order they run. The note on each row names the
 # formula cells that read its output. "N2 = G3 .. G65" means N2 reads G3, N3 reads G5,
 # and so on down to G65.
 TEMPLATES = {
     "200G": [
-        #    tab                       commands  paste special            lines
-        Step("Step-1 (SN)",            "B3:B34", "G2", None),                   # N2 = G3 .. G65
-        Step("Step-2 (Clear status)",  "B3:B34", None, None),                   # Clears counters
-        Step("Step-3 (Link Status)",   "B3:B34", "G2", None),                   # O2 = G3 .. G65
-        Step("Step-4 (Pre-FEC BER)",   "B3:B34", "G2", None),                   # O2 = G3 .. G65
-        Step("Step-5 (DOM)",           "A5:A5",  "D5", "header"),               # No formulas
-        Step("Step-6 (Line protocol)", "A2:A33", "D2", "skip_first_echo", 20),  # P2 = D2 .. D653
+        #    tab                       commands  paste special            lines check
+        Step("Step-1 (SN)",            "B3:B34", "G2", None,              1,  "module"),    # N2 = G3 .. G65
+        Step("Step-2 (Clear status)",  "B3:B34", None, None),                               # Clears counters
+        Step("Step-3 (Link Status)",   "B3:B34", "G2", None,              1,  "link"),      # O2 = G3 .. G65
+        Step("Step-4 (Pre-FEC BER)",   "B3:B34", "G2", None,              1,  "ber"),       # O2 = G3 .. G65
+        Step("Step-5 (DOM)",           "A5:A5",  "D5", "header",          1,  "power"),     # No formulas
+        Step("Step-6 (Line protocol)", "A2:A33", "D2", "skip_first_echo", 20, "protocol"),  # P2 = D2 .. D653
     ],
     "400G": [
         # The tab names "Step-4 " and "Step-7 " really end in a space in this master.
-        #    tab        commands  paste special            lines
-        Step("Step-1",  "B3:B34", "G2", None),                     # N2 = G3 .. G65
-        Step("Step-2",  "B3:B34", None, None),                     # Clears counters
-        Step("Step-3",  "B2:B2",  "G2", "header"),                 # O2 = G3 .. G34, one table
-        Step("Step-4 ", "B3:B34", "G2", None),                     # O2 = G3 .. G65
-        Step("Step-5",  "A5:A5",  "D5", "header"),                 # No formulas
-        Step("Step-6",  "A3:A34", "D2", None),                     # P2 = D3 .. D65
-        Step("Step-7 ", "A3:A34", "D2", "skip_first_echo", None),  # No formulas, any length
+        #    tab        commands  paste special            lines check
+        Step("Step-1",  "B3:B34", "G2", None,              1,    "module"),     # N2 = G3 .. G65
+        Step("Step-2",  "B3:B34", None, None),                                  # Clears counters
+        Step("Step-3",  "B2:B2",  "G2", "header",          1,    "connected"),  # O2 = G3 .. G34, one table
+        Step("Step-4 ", "B3:B34", "G2", None,              1,    "ber"),        # O2 = G3 .. G65
+        Step("Step-5",  "A5:A5",  "D5", "header",          1,    "power"),      # No formulas
+        Step("Step-6",  "A3:A34", "D2", None),                                  # P2 = D3 .. D65
+        Step("Step-7 ", "A3:A34", "D2", "skip_first_echo", None),               # No formulas, any length
     ],
     "800G": [
         # All 800G commands are in the Test command tab. Each "EtN/1-$" command covers
         # 8 lanes. Only Result-2 and Result-3 feed the Summary. Summary F reads Result-2
         # B3, B5 .. B65. Summary C reads Result-5 row 2, which reads Result-3 B3, B6 .. B96.
-        #    tab             commands               paste special    lines_per_port
-        Step("Test command", "B3:B34",              None, None),           # Clears counters
-        Step("Result-1",     "Test command!D3:D34", "B2", None,      8),   # Pre-FEC BER
-        Step("Result-1",     "Test command!H3:H34", "F2", None,      8),   # Link status
-        Step("Result-1",     "Test command!M3:M34", "K2", None,      8),   # SNR
-        Step("Result-2",     "Test command!O3:O34", "B2", None),           # Case temperature
-        Step("Result-3",     "Test command!Q3:Q34", "B2", None,      2),   # Serial number
-        Step("Result-4",     "Test command!U3:U34", "B2", None,      16),  # TX/RX power
-        Step("Result-5",     "Test command!X3:X34", "B5", "columns", None),  # FEC histograms
+        # Result-4 power isn't checked yet, as no real output with modules has been seen.
+        #    tab             commands               paste special    lines check
+        Step("Test command", "B3:B34",              None, None),                       # Clears counters
+        Step("Result-1",     "Test command!D3:D34", "B2", None,      8,    "ber"),     # Pre-FEC BER
+        Step("Result-1",     "Test command!H3:H34", "F2", None,      8,    "link"),    # Link status
+        Step("Result-1",     "Test command!M3:M34", "K2", None,      8),               # SNR
+        Step("Result-2",     "Test command!O3:O34", "B2", None),                       # Case temperature
+        Step("Result-3",     "Test command!Q3:Q34", "B2", None,      2,    "module"),  # Serial number
+        Step("Result-4",     "Test command!U3:U34", "B2", None,      16),              # TX/RX power
+        Step("Result-5",     "Test command!X3:X34", "B5", "columns", None),            # FEC histograms
     ],
 }

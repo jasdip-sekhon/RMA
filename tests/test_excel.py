@@ -138,6 +138,16 @@ def test_paste_columns_puts_each_block_down_its_own_column_group():
     assert worksheet["C5"].value is None
 
 
+# ---------- mark_fails ----------
+
+def test_mark_fails_writes_fail_on_each_failing_ports_row():
+    worksheet = openpyxl.Workbook().active
+    excel.mark_fails(worksheet, "D2", [1, 5])
+    assert worksheet["D2"].value == "Fail"
+    assert worksheet["D6"].value == "Fail"
+    assert worksheet["D3"].value is None
+
+
 # ---------- get_cmds_from_excel (real templates) ----------
 
 def test_get_cmds_200g_step1_reads_32_ports_in_order():

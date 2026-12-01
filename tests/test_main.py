@@ -33,7 +33,7 @@ def _fake_create_connection(connection):
 
 
 def _skip_switch(template_key, workbook):
-    pass
+    return []
 
 
 # ---------- _parse_args ----------

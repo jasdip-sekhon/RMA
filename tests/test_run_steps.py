@@ -29,11 +29,27 @@ def _fake_reply_port7_extra_sn_line(cmd):
     return reply
 
 
-def _lane_lines(text, port, count):
-    # One line per lane, ending in the port and lane, such as "-05-L3".
+def _ber_lane(port, lane):
+    # A tiny passing rate whose digits name the port and lane, such as 1.053E-12.
+    return "  Pre-FEC bit error rate      1.%02d%dE-12" % (port, lane)
+
+
+def _link_lane(port, lane):
+    return "  Interface state             up                      %02d-L%d" % (port, lane)
+
+
+def _snr_lane(port, lane):
+    return "   SNR  dB-%02d-L%d" % (port, lane)
+
+
+def _power_lane(port, lane):
+    return "   Optical TX/RX power  dBm-%02d-L%d" % (port, lane)
+
+
+def _lanes(make_line, port, count):
     lines = []
     for lane in range(1, count + 1):
-        lines.append("%s-%02d-L%d" % (text, port, lane))
+        lines.append(make_line(port, lane))
     return "\n".join(lines)
 
 
@@ -45,18 +61,18 @@ def _fake_800g_reply(cmd):
     if cmd.startswith("clear"):
         reply = ""
     elif cmd.endswith("grep -i Pre-FEC"):
-        reply = _lane_lines("  Pre-FEC bit error rate  BER", port, 8)
+        reply = _lanes(_ber_lane, port, 8)
     elif re.search(r"grep -i\s+Interface$", cmd):   # The template uses one or two spaces here.
-        reply = _lane_lines("  Interface state  up", port, 8)
+        reply = _lanes(_link_lane, port, 8)
     elif cmd.endswith("grep -i SNR"):
-        reply = _lane_lines("   SNR  dB", port, 8)
+        reply = _lanes(_snr_lane, port, 8)
     elif cmd.endswith("grep -i case"):
         reply = "   Case temperature   temp-%02d" % port
     elif cmd.endswith("grep -i SN"):
         # "grep -i SN" also matches the "Lane SNR(dB)" header, so it prints 2 lines.
         reply = "  Transceiver SN   SN%02d\n    Lane  SNR(dB)    VEYE(U,M,L)" % port
     elif cmd.endswith("grep -i optical"):
-        reply = _lane_lines("   Optical TX/RX power  dBm", port, 16)
+        reply = _lanes(_power_lane, port, 16)
     else:
         lines = [" Ethernet%d/1" % port]
         for i in range(1, HISTOGRAM_LINES):
@@ -175,7 +191,8 @@ def test_run_steps_200g_step3_link_status_lands_where_column_o_reads():
     worksheet = workbook["Step-3 (Link Status)"]
     for port in range(1, 33):
         cell = "G" + str(2 * port + 1)
-        assert worksheet[cell].value == "  Interface state  up-%02d" % port
+        expected = "  Interface state             up                      %02d" % port
+        assert worksheet[cell].value == expected
     assert worksheet["G66"].value is None
 
 
@@ -185,7 +202,7 @@ def test_run_steps_200g_step4_pre_fec_lands_where_column_o_reads():
     worksheet = workbook["Step-4 (Pre-FEC BER)"]
     for port in range(1, 33):
         cell = "G" + str(2 * port + 1)
-        assert worksheet[cell].value == "  Pre-FEC bit error rate  BER-%02d" % port
+        assert worksheet[cell].value == "  Pre-FEC bit error rate      1.0E-1%02d" % port
     assert worksheet["G66"].value is None
 
 
@@ -267,7 +284,7 @@ def test_run_steps_400g_step4_pre_fec_lands_where_column_o_reads():
     worksheet = workbook["Step-4 "]
     for port in range(1, 33):
         cell = "G" + str(2 * port + 1)
-        assert worksheet[cell].value == "  Pre-FEC bit error rate  BER-%02d" % port
+        assert worksheet[cell].value == "  Pre-FEC bit error rate      1.0E-1%02d" % port
 
 
 def test_run_steps_400g_step5_dom_starts_at_port_line_under_result_header():
@@ -332,14 +349,14 @@ def test_run_steps_800g_result1_lanes_line_up_with_port_and_ch_labels():
     # Column A labels each port's block PORT-n, then CH-1 to CH-8. Each port takes 9 rows.
     workbook, sent = _run_all_steps("800G")
     worksheet = workbook["Result-1"]
-    for col, text in (("B", "BER"), ("F", "up"), ("K", "dB")):
+    for col, make_line in (("B", _ber_lane), ("F", _link_lane), ("K", _snr_lane)):
         for k in range(32):
             port = PORTS_800G[k]
             echo_row = 2 + 9 * k
             assert worksheet[col + str(echo_row)].value.startswith(PROMPT)
             for lane in range(1, 9):
                 value = worksheet[col + str(echo_row + lane)].value
-                assert value.endswith("%s-%02d-L%d" % (text, port, lane))
+                assert value == make_line(port, lane)
 
 
 def test_run_steps_800g_result2_case_temp_lands_where_summary_f_reads():
@@ -400,4 +417,91 @@ def test_run_steps_800g_empty_port_keeps_later_ports_aligned():
     result1 = workbook["Result-1"]
     for lane in range(1, 9):
         assert result1["B" + str(20 + lane)].value == " "
-    assert result1["B30"].value.endswith("BER-06-L1")
+    assert result1["B30"].value == _ber_lane(6, 1)
+
+
+# ---------- Pass/Fail: _run_steps collects each port's output, _mark_fails judges it ----------
+
+def _fail_rows(workbook):
+    rows = []
+    for row in range(2, 34):
+        if workbook["Summary"]["D" + str(row)].value == "Fail":
+            rows.append(row)
+    return rows
+
+
+def _run_and_judge(key, reply):
+    workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
+    outputs = main._run_steps(fake_connection(reply), workbook, PROMPT, templates.TEMPLATES[key])
+    main._mark_fails(workbook, outputs)
+    return workbook
+
+
+def _reply_port7_ber_too_high(cmd):
+    reply = fake_switch_reply(cmd)
+    if cmd.endswith("grep -i Pre-FEC") and port_of(cmd) == 7:
+        reply = "  Pre-FEC bit error rate      2.50E-06"
+    return reply
+
+
+def _reply_port9_lane_power_apart(cmd):
+    reply = fake_switch_reply(cmd)
+    if cmd == "show interfaces transceiver":
+        lane = "Et9/2      44.42      3.33      59.50    2.11      -0.50     0:00:05 ago"
+        reply = reply + "\n" + lane
+    return reply
+
+
+def _reply_port4_down_and_port5_empty(cmd):
+    # Port 4 has a module and its link is down. Port 5 has no module, and its link also
+    # reads down, as on the real switch.
+    reply = fake_switch_reply(cmd)
+    down = "  Interface state             down                    3            0:11:15 ago"
+    if cmd.endswith("grep -i Interface") and (port_of(cmd) == 4 or port_of(cmd) == 5):
+        reply = down
+    if cmd.endswith("grep -i SN") and port_of(cmd) == 5:
+        reply = ""
+    return reply
+
+
+def _reply_port3_notconnect(cmd):
+    reply = fake_switch_reply(cmd)
+    if cmd == "sho int sta":
+        reply = reply.replace("Et3/1             connected ", "Et3/1             notconnect")
+    return reply
+
+
+def _reply_800g_one_bad_lane_on_port5(cmd):
+    reply = _fake_800g_reply(cmd)
+    if cmd.endswith("grep -i Pre-FEC") and port_of(cmd) == 5:
+        lines = reply.split("\n")
+        lines[6] = "  Pre-FEC bit error rate      1.20E-06"
+        reply = "\n".join(lines)
+    return reply
+
+
+def test_all_ports_passing_leaves_pass_fail_blank():
+    assert _fail_rows(_run_and_judge("200G", fake_switch_reply)) == []
+    assert _fail_rows(_run_and_judge("400G", fake_switch_reply)) == []
+    assert _fail_rows(_run_and_judge("800G", _fake_800g_reply)) == []
+
+
+def test_200g_high_ber_marks_only_that_port_fail():
+    assert _fail_rows(_run_and_judge("200G", _reply_port7_ber_too_high)) == [8]
+
+
+def test_200g_dom_lane_power_apart_marks_its_port_fail():
+    assert _fail_rows(_run_and_judge("200G", _reply_port9_lane_power_apart)) == [10]
+
+
+def test_200g_link_down_fails_but_a_port_without_a_module_stays_blank():
+    assert _fail_rows(_run_and_judge("200G", _reply_port4_down_and_port5_empty)) == [5]
+
+
+def test_400g_notconnect_marks_its_port_fail():
+    assert _fail_rows(_run_and_judge("400G", _reply_port3_notconnect)) == [4]
+
+
+def test_800g_one_bad_lane_fails_the_port_in_test_order():
+    # Port 5 is the third port tested, so it is on Summary row 4.
+    assert _fail_rows(_run_and_judge("800G", _reply_800g_one_bad_lane_on_port5)) == [4]

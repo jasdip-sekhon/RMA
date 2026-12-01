@@ -89,3 +89,11 @@ def paste_columns(worksheet, first_cell, blocks):
     col = worksheet[first_cell].column
     for i in range(len(blocks)):
         _paste_block(worksheet, row, col + COLUMN_GROUP_WIDTH * i, blocks[i])
+
+
+def mark_fails(worksheet, first_cell, positions):
+    # Position 1 is the first port, on first_cell's row.
+    row = worksheet[first_cell].row
+    col = worksheet[first_cell].column
+    for i in range(len(positions)):
+        worksheet.cell(row=row + positions[i] - 1, column=col).value = "Fail"
