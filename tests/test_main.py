@@ -43,6 +43,17 @@ def test_parse_args_returns_known_key(monkeypatch):
     assert main._parse_args() == "200G"
 
 
+def test_parse_args_accepts_the_sonic_key(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["main.py", "800G-SONIC"])
+    assert main._parse_args() == "800G-SONIC"
+
+
+def test_usage_lists_every_template_key(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["main.py"])
+    with pytest.raises(SystemExit, match=r"200G\|400G\|800G\|800G-SONIC"):
+        main._parse_args()
+
+
 def test_parse_args_unknown_key_prints_usage(monkeypatch):
     monkeypatch.setattr("sys.argv", ["main.py", "300G"])
     with pytest.raises(SystemExit, match="usage"):
@@ -100,3 +111,8 @@ def test_main_opens_the_saved_copy(monkeypatch, tmp_path):
     main.main()
     assert len(opened) == 1
     assert opened[0].parent == tmp_path
+
+
+def test_sonic_switch_allows_30_s_per_command():
+    # SONiC's fec-stats takes about 6 s, too close to netmiko's default 10 s timeout.
+    assert main.SWITCHES["800G-SONIC"]["read_timeout_override"] == 30

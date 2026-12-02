@@ -21,8 +21,10 @@ One switch per data rate:
 | 200G | TH4 (7060DX4-32) | `TH4_Arista_command_for_200G_2-FR4_...TEMPLATE` |
 | 400G | DX5 (7060DX5-32) | `DX5_Arista_command_for_400G_FR4_...TEMPLATE`   |
 | 800G | TH5              | `TH5_Arista_command_for_800G_...TEMPLATE`       |
+| 800G-SONIC | NVIDIA SN5640, SONiC 202412 | `SN5640 SONiC command for 800G testing_TEMPLATE` |
 
-There is also a SONiC box (`device_type: linux`) used for SSH testing.
+The SONiC switch (`device_type: linux`, 192.168.11.213) is also `SWITCHES["sonic"]`, kept
+for SSH testing. See *SONiC (800G-SONIC)* below.
 
 ## Requirements
 
@@ -42,8 +44,9 @@ There is also a SONiC box (`device_type: linux`) used for SSH testing.
   never skip and carry on.
 - **Mark failing ports.** Write `Fail` in the Summary's Pass/Fail column for each port
   that fails a spec. Leave passing ports and ports with no module blank.
-- **Support all three templates:** 200G (TH4), 400G (DX5), 800G (TH5), chosen on the
-  command line (`python main.py 200G`); the file comes from `TEMPLATE_FILES`.
+- **Support all four templates:** 200G (TH4), 400G (DX5), 800G (TH5) and 800G-SONIC
+  (SN5640), chosen on the command line (`python main.py 200G`); the file comes from
+  `TEMPLATE_FILES`. The usage message lists the keys from `TEMPLATE_FILES`.
 
 ### Environment
 
@@ -209,7 +212,7 @@ file never has to be chased backwards into another.
   table-driven design (`TEMPLATES`, `TEMPLATE_FILES`, `SWITCHES`), adapter/wrapper
   (`ssh.py` around Netmiko), dependency injection (`_run_steps(connection, ...)`), a
   pipeline (read commands → run → format → paste), and `main()` as an outline.
-- **Each fact lives in one place.** The data-rate keys (`200G`, `400G`, `800G`) appear in
+- **Each fact lives in one place.** The data-rate keys (`200G`, `400G`, `800G`, `800G-SONIC`) appear in
   three tables: `SWITCHES` in `main.py`, and `TEMPLATE_FILES` and `TEMPLATES` in
   `templates.py`. Adding or renaming a rate means updating all three. Don't copy a fact
   (a cell, a range, a host) into a second place. *(single source of truth; DRY)*
@@ -267,6 +270,7 @@ RMA/
     ├── test_templates.py
     ├── test_main.py     # main.py, except _run_steps
     ├── test_run_steps.py  # every template's steps on a fake switch
+    ├── test_run_steps_sonic.py  # the 800G-SONIC template on a fake SONiC switch
     ├── test_replay.py   # recorded real output replayed through _run_steps
     └── data/            # 400G_sample.xlsx, 800G_sample.xlsx (masters with sample output)
 ```
@@ -323,6 +327,10 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   - `"connected"`: a 400G `sho int sta` line doesn't contain the word `connected`.
   - `"power"`: words 5 and 6 of a DOM line (Tx and Rx) are more than `POWER_LIMIT_DB`
     (2 dB) apart.
+  - `"sonic_ber"`: word 6 of a SONiC `fec-stats` line (`FEC_PRE_BER`) `>= BER_LIMIT`.
+  - `"sonic_link"`: word 8 of a SONiC `interfaces status` line (`Oper`) isn't `up`.
+  - `"sonic_power"`: judged on the whole block, not line by line, because SONiC prints
+    each lane's `TXnPower` and `RXnPower` on separate lines. They are paired by lane.
   - `"module"`: the SN step. A port whose SN output is shorter than `lines_per_port` has
     no module, and is never marked `Fail`, even though its link reads down.
 - `"connected"` and `"power"` are tables of every port, so each line's `EtN/` gives the
@@ -331,7 +339,79 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
 - Passing ports and ports with no module stay blank. A person can type over any cell.
 - A line a check can't read (no number where one should be) raises Python's own
   `ValueError` and stops the run, so a change in the switch output is never hidden.
-- Not yet checked: 800G Tx/Rx power (Result-4) and temperature. See below.
+- Not yet checked: Arista 800G Tx/Rx power (Result-4), and temperature on any template.
+
+## SONiC (800G-SONIC)
+
+- The switch is an NVIDIA Spectrum-5 SN5640 (HwSKU `Mellanox-SN5640-C512S2`) on
+  SONiC.20241212.56, not the Arista TH5. It has 64 OSFP cages, each split 8 x 100G. Cage
+  N is alias `etpN` (lanes `etpNa` to `etpNh`), interfaces `Ethernet{8(N-1)}` to `+7`.
+- All 64 cages are tested, so its Summary has 64 rows (Pass/Fail D2:D65).
+- It is a Linux shell, so every command greps its output to a fixed line count: BER and
+  link 8 lines per cage, temperature and SN 1, Tx/Rx power 16 (RX1-8 then TX1-8). The
+  histogram (lane 1 of each cage) has no grep, so it ends in `| cat` in case SONiC pages
+  it. Output piped through grep is never paged.
+- An empty cage still lists its 8 lanes in `fec-stats` (BER `0`) and `interfaces status`
+  (`down`), but the transceiver greps print nothing. So the SN step (`"module"`) finds it
+  empty and it is never failed. In the workbook, the BER and link tables (and so Summary
+  G and H) are blank for a cage whose `Serial Number` value is blank, and its down lanes
+  in the pasted `Link Status` output are not yellow.
+- SONiC's `FEC_PRE_BER` is a live rate, so there is no clear-counters step.
+- `fec-stats` (about 5 to 6 s) and `interfaces status` (about 1.4 s) list all 514
+  interfaces, so 64 runs of each took about 8 minutes. The first step (Test command
+  J3:J4, pastes nothing) saves each once to `/tmp/rma_fec.txt` and `/tmp/rma_status.txt`,
+  and columns C and D grep each cage's lanes from those files in about 0.1 s. It also
+  means every cage's BER and link come from the same moment.
+- `SWITCHES["800G-SONIC"]` sets netmiko's `read_timeout_override` to 30 s, because
+  `fec-stats` is too close to the default 10 s.
+- `ssh.run` stops on lines starting `% ` (EOS), and on SONiC's `Usage: `, `Error: ` and
+  `-bash: `. A bad SONiC command was seen to print `Usage: show interfaces [OPTIONS] ...`.
+- The master was built from scratch with openpyxl (it had no manual version). Its tabs
+  are PORT Location, Summary, Test command (hidden), then one tab per measurement, named
+  for what it holds, so
+  nothing needs scrolling right: `Pre-FEC BER`, `Link Status`, `Temperature`,
+  `Serial Number`, `TX RX Power` (Excel forbids `/` in tab names) and `FEC Histogram`
+  (lane 1 of each cage). The Arista templates keep their own tab names.
+  - **Test command** holds every command, one row per cage (columns C to H), plus the two
+    save-once commands in J3:J4. It is hidden, like `META RMA CMD` on 200G and 400G. The
+    tool still reads it, and anyone can unhide it.
+  - **PORT Location** comes first, like the Arista tabs, and holds only the port grid,
+    styled like 400G's (light blue `96DCF8`, centred, thin lines inside and a medium
+    outline). It draws the front panel: 64 cages in 4 rows, numbered down each column
+    (`Port 1` to `Port 4` in column B, 5 to 8 in C, up to 61 to 64 in Q), as the user
+    described the SN5640.
+  - **Summary** is styled like 400G's: blue headers (`A6CAEC`) for No., RMA #, SN,
+    Pass/Fail and Note, green (`B4E5A2`) for Port #, Pre-FEC BER, Link Status and Temp,
+    thin borders, 400G's widths and frozen B2. J, the worst Tx-Rx gap, is extra, because
+    power is a SONiC check. G, H and J read the measurement tabs' tables and are yellow
+    on a failure, and D is red for `Fail`. The colours are the 400G theme colours as
+    Excel shows them, written as exact colours because this workbook's theme differs.
+  - **Every measurement tab uses the 400G Step-1 layout,** so there are only three things
+    to look at:
+    - B: the command per cage, bold italic under an orange header. These are formulas
+      pointing at Test command, like 200G/400G's step tabs and their hidden
+      `META RMA CMD` tab, so a command lives in one place. `get_cmds_from_excel`
+      follows them.
+    - G: the pasted output, exactly as a person would paste it (green `Result` header).
+    - M and N: a bordered per-cage table, `PORT #` (pink) and one value per cage pulled
+      out of G by formulas. Lane tabs show each cage's worst lane: the highest BER, how
+      many lanes are up (`8/8 up`), or the biggest Tx-Rx gap in dB.
+    - Cage k's command and table row are both on row k + 3. B and G fit their longest
+      command and pasted line (Excel AutoFit on real output), the empty columns between
+      the areas are 1.5 wide, and each tab opens at 85%, so all three areas fit on one
+      screen. Row 1 stays frozen.
+  - The Summary reads the clean values from these tables, such as `IDPACC912513`, not
+    the whole pasted line.
+  - Borrowed from the Arista workbooks: frozen headers, the orange/green/pink header
+    colours, bold italic commands, the 400G Step-1 layout with its per-port table, the
+    hidden all-commands tab and PORT Location. Not borrowed: `TH5 start` (it holds a
+    password).
+  - Yellow rules, on both the tables (N3:N66) and the pasted output (G column) of
+    `Pre-FEC BER`, `Link Status` and `TX RX Power`. The raw power rule compares each RX
+    line with the TX line 8 rows below it, and each TX line with the RX line 8 rows
+    above, relying on SONiC's RX-then-TX order. `checks.py` pairs by lane number instead.
+- Checked against real output from cage 5 (PINEWAVE `T-OL8CNT-NME`, all lanes up, passing)
+  by Excel and by `checks.py`. Not yet run end to end on the switch.
 
 ## Known template issues (flag, don't silently fix)
 

@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -14,27 +15,39 @@ SWITCHES = {
     "200G": {"device_type": "arista_eos", "host": "192.168.11.220", "username": "admin", "password": "pxq123"},
     "400G": {"device_type": "arista_eos", "host": "192.168.11.221", "username": "admin", "password": "pxq123"},
     "800G": {"device_type": "arista_eos", "host": "192.168.11.200", "username": "admin", "password": "pxq123"},
-    "sonic": {"device_type": "linux", "host": "192.168.11.213", "username": "admin", "password": "password"}
+    "800G-SONIC": {"device_type": "linux", "host": "192.168.11.213", "username": "admin", "password": "password", "read_timeout_override": 30},
+    "sonic":{"device_type": "linux", "host": "192.168.11.213", "username": "admin", "password": "password"}
 }
 
 RESULTS_FOLDER = Path.home() / "Documents" / "RMA results"
+
+
+def _elapsed(start):
+    return str(round(time.monotonic() - start)) + " s"
+
+
+def _progress(tab, done, total):
+    return tab.ljust(24) + (str(done) + "/" + str(total)).rjust(7)
 
 
 def _run_steps(connection, workbook, prompt, steps):
     outputs = []
     for i in range(len(steps)):
         step = steps[i]
+        start = time.monotonic()
         cmds = excel.get_cmds_from_excel(workbook, step.tab, step.commands)
-        print(step.tab + " " + step.commands + ": " + str(len(cmds)) + " commands")
 
         blocks = []
         for j in range(len(cmds)):
+            # "\r" rewrites the same line, so a slow step shows it is still moving.
+            print(_progress(step.tab, j + 1, len(cmds)), end="\r", flush=True)
             lines = ssh.run(connection, cmds[j])
             block = excel.format_output(prompt, cmds[j], lines, step.special, j == 0,
                                         step.lines_per_port)
             blocks.append(block)
             if step.check is not None:
                 outputs.append(checks.PortOutput(step.check, j + 1, lines, step.lines_per_port))
+        print(_progress(step.tab, len(cmds), len(cmds)) + "  " + _elapsed(start))
 
         if step.special == "columns":
             excel.paste_columns(workbook[step.tab], step.paste, blocks)
@@ -53,7 +66,7 @@ def _mark_fails(workbook, outputs):
 
 def _parse_args():
     if len(sys.argv) != 2 or sys.argv[1] not in templates.TEMPLATE_FILES:
-        raise SystemExit("usage: python main.py 200G|400G|800G")
+        raise SystemExit("usage: python main.py " + "|".join(templates.TEMPLATE_FILES))
     return sys.argv[1]
 
 
@@ -77,6 +90,7 @@ def _save_copy(template_key, workbook):
 
 
 def main():
+
     template_key = _parse_args()
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[template_key])
     outputs = _run_on_switch(template_key, workbook)

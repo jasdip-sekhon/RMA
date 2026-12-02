@@ -106,3 +106,44 @@ def test_each_failing_port_is_listed_once_in_order():
         PortOutput("ber", 9, ["  Pre-FEC bit error rate      2.0E-06"], 1),
     ]
     assert checks.failing_positions(outputs) == [3, 9]
+
+
+# ---------- SONiC lines (NVIDIA SN5640, SONiC 202412) ----------
+
+FEC_LINE = (" Ethernet32        U     468,259             0           468,277       %s"
+            "               0           9.41e-10")
+STATUS_LINE = (" Ethernet32       32     100G   9100    N/A    etp5a  routed      %s       up"
+               "  OSFP 8X Pluggable Transceiver         N/A")
+
+
+def test_sonic_ber_reads_the_fec_pre_ber_column():
+    assert checks._fails("sonic_ber", FEC_LINE % "3.01e-10") is False
+    assert checks._fails("sonic_ber", FEC_LINE % "1.2e-06") is True
+
+
+def test_sonic_link_reads_the_oper_column():
+    assert checks._fails("sonic_link", STATUS_LINE % "up") is False
+    assert checks._fails("sonic_link", STATUS_LINE % "down") is True
+
+
+def _dom_lines(tx, rx):
+    # What "eeprom --dom | grep -E '[RT]X[0-9]Power'" prints: RX1..RX8, then TX1..TX8.
+    lines = []
+    for lane in range(1, 9):
+        lines.append("                RX%dPower: %sdBm" % (lane, rx[lane - 1]))
+    for lane in range(1, 9):
+        lines.append("                TX%dPower: %sdBm" % (lane, tx[lane - 1]))
+    return lines
+
+
+def test_sonic_power_within_2_db_on_every_lane_passes():
+    lines = _dom_lines(["1.517"] * 8, ["1.471"] * 8)
+    assert checks.failing_positions([PortOutput("sonic_power", 5, lines, 16)]) == []
+
+
+def test_sonic_power_pairs_each_lanes_tx_with_its_own_rx():
+    tx = ["1.5"] * 8
+    rx = ["1.4"] * 8
+    rx[2] = "-0.8"   # Lane 3 is 2.3 dB apart.
+    lines = _dom_lines(tx, rx)
+    assert checks.failing_positions([PortOutput("sonic_power", 5, lines, 16)]) == [5]

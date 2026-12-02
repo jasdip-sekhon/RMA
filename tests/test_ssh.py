@@ -70,3 +70,15 @@ def test_create_connection_skips_enable_on_linux(monkeypatch):
     device = {"device_type": "linux", "host": "10.0.0.1"}
     ssh.create_connection(device)   # This would raise if enable() were called.
     assert calls == []
+
+
+def _reply_sonic_usage_error(cmd):
+    return ("Usage: show interfaces [OPTIONS] COMMAND [ARGS]...\n"
+            "Try \"show interfaces -h\" for help.\n\nError: No such command \"bogus\".")
+
+
+def test_run_sonic_error_raises_runtime_error_naming_command():
+    # SONiC prints "Usage:" and "Error:" lines for a bad command, not EOS's "% ".
+    connection = fake_connection(_reply_sonic_usage_error)
+    with pytest.raises(RuntimeError, match="show interfaces bogus"):
+        ssh.run(connection, "show interfaces bogus")

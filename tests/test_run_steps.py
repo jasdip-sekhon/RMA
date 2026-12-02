@@ -126,6 +126,28 @@ def _count_sent_per_step(sent, expected_starts):
     assert index == len(sent)
 
 
+# ---------- what the run prints ----------
+
+def test_run_steps_counts_up_each_step_on_one_line(capsys):
+    _run_all_steps("400G")
+    out = capsys.readouterr().out
+    assert "Step-1" in out
+    assert " 1/32\r" in out
+    assert " 31/32\r" in out
+
+
+def test_run_steps_ends_each_step_with_its_count_and_seconds(capsys):
+    _run_all_steps("400G")
+    lines = capsys.readouterr().out.split("\n")
+    assert re.search(r"Step-1 +32/32 +\d+ s$", lines[0]) is not None
+    assert re.search(r"Step-3 +1/1 +\d+ s$", lines[2]) is not None
+
+
+def test_run_steps_does_not_print_cell_ranges(capsys):
+    _run_all_steps("400G")
+    assert "B3:B34" not in capsys.readouterr().out
+
+
 # ---------- 200G (TH4) ----------
 
 def test_run_steps_200g_runs_the_six_steps_in_order():

@@ -33,6 +33,13 @@ def _fails(check, line):
     elif check == "power":
         # "Et2/1      44.42      3.33      59.50    2.11      -0.50     0:00:05 ago"
         result = abs(float(words[4]) - float(words[5])) > POWER_LIMIT_DB
+    elif check == "sonic_ber":
+        # SONiC fec-stats: IFACE STATE FEC_CORR FEC_UNCORR FEC_SYMBOL_ERR FEC_PRE_BER ...
+        # " Ethernet32        U     468,259             0           468,277       3.01e-10 ..."
+        result = float(words[5]) >= BER_LIMIT
+    elif check == "sonic_link":
+        # SONiC interfaces status: Interface Lanes Speed MTU FEC Alias Vlan Oper Admin ...
+        result = words[7] != "up"
     else:
         raise ValueError("Unknown check: " + check)
     return result
@@ -47,20 +54,45 @@ def _table_port(line):
     return port
 
 
+def _lane_power_fails(lines):
+    # SONiC prints each lane's Tx and Rx on separate lines, such as "TX3Power: 2.028dBm"
+    # and "RX3Power: 1.804dBm", so pair them by lane number.
+    tx = [None] * 10
+    rx = [None] * 10
+    for i in range(len(lines)):
+        match = re.search(r"([RT])X(\d)Power:\s*(\S+)dBm", lines[i])
+        if match is not None and match.group(1) == "T":
+            tx[int(match.group(2))] = float(match.group(3))
+        elif match is not None:
+            rx[int(match.group(2))] = float(match.group(3))
+        else:
+            pass   # Not a power line.
+    result = False
+    for lane in range(10):
+        if tx[lane] is not None and rx[lane] is not None:
+            if abs(tx[lane] - rx[lane]) > POWER_LIMIT_DB:
+                result = True
+    return result
+
+
 def _failures(output):
     failed = []
-    for i in range(len(output.lines)):
-        line = output.lines[i]
-        if output.check == "connected" or output.check == "power":
-            # One command lists every port, so each line names its port. On 200G and 400G
-            # the ports are 1 to 32 in order, so the port number is also its position.
-            port = _table_port(line)
-            if port is not None and _fails(output.check, line):
-                failed.append(port)
-        elif _fails(output.check, line):
+    if output.check == "sonic_power":
+        if _lane_power_fails(output.lines):
             failed.append(output.position)
-        else:
-            pass   # The line passes.
+    else:
+        for i in range(len(output.lines)):
+            line = output.lines[i]
+            if output.check == "connected" or output.check == "power":
+                # One command lists every port, so each line names its port. On 200G and
+                # 400G the ports are 1 to 32 in order, so the number is also its position.
+                port = _table_port(line)
+                if port is not None and _fails(output.check, line):
+                    failed.append(port)
+            elif _fails(output.check, line):
+                failed.append(output.position)
+            else:
+                pass   # The line passes.
     return failed
 
 

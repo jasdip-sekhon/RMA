@@ -40,7 +40,20 @@ HIGHLIGHTS = [
     ("400G", "Step-5", "D5:J300"),
     ("800G", "Result-1", "B2:B289"),      # Per lane, as 800G's Summary has no BER column
     ("800G", "Result-1", "F2:F289"),
+    ("800G-SONIC", "Pre-FEC BER", "G2:G577"),   # Pasted output, 64 cages x 9 rows
+    ("800G-SONIC", "Link Status", "G2:G577"),
+    ("800G-SONIC", "TX RX Power", "G2:G1089"),  # Pasted output, 64 cages x 17 rows
+    ("800G-SONIC", "Pre-FEC BER", "N3:N66"),    # The per-cage tables
+    ("800G-SONIC", "Link Status", "N3:N66"),
+    ("800G-SONIC", "TX RX Power", "N3:N66"),
+    ("800G-SONIC", "Summary", "G2:G65"),        # BER, link and power on the Summary
+    ("800G-SONIC", "Summary", "H2:H65"),
+    ("800G-SONIC", "Summary", "J2:J65"),
 ]
+
+# Each Summary's Pass/Fail column, one row per port or cage.
+PASS_FAIL_RANGES = {"200G": "D2:D33", "400G": "D2:D33", "800G": "D2:D33",
+                    "800G-SONIC": "D2:D65"}
 
 
 YELLOW = "FFFFFF00"
@@ -67,14 +80,14 @@ def test_masters_highlight_a_typed_fail_in_red():
     # A person types "Fail" in the Summary's Pass/Fail column after checking a module.
     for key in templates.TEMPLATE_FILES:
         workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
-        assert "D2:D33" in _highlighted_ranges(workbook["Summary"], RED), key
+        assert PASS_FAIL_RANGES[key] in _highlighted_ranges(workbook["Summary"], RED), key
 
 
 def test_masters_have_no_pass_fail_typed_in():
     # A person types Pass or Fail after checking the results, so the masters start blank.
     for key in templates.TEMPLATE_FILES:
         summary = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])["Summary"]
-        for row in range(2, 34):
+        for row in range(2, 66):
             assert summary["D" + str(row)].value is None, (key, row)
         assert summary["B2"].value is None, key
 
@@ -92,6 +105,7 @@ def test_each_template_checks_the_module_and_every_spec_it_shows():
     assert _checks_of("200G") == ["ber", "link", "module", "power", "protocol"]
     assert _checks_of("400G") == ["ber", "connected", "module", "power"]
     assert _checks_of("800G") == ["ber", "link", "module"]
+    assert _checks_of("800G-SONIC") == ["module", "sonic_ber", "sonic_link", "sonic_power"]
 
 
 def _rule_formulas(key, tab):
@@ -106,9 +120,9 @@ def _rule_formulas(key, tab):
 def test_yellow_highlights_use_the_same_limits_as_checks():
     # The yellow rules in the masters and checks.py must agree, or a cell could be
     # yellow while its port passes.
-    for key in ("200G", "400G"):
-        summary = _rule_formulas(key, "Summary")
-        assert float(re.search(r">=([0-9.E+-]+),", summary).group(1)) == checks.BER_LIMIT
-    for key, tab in (("200G", "Step-5 (DOM)"), ("400G", "Step-5")):
-        dom = _rule_formulas(key, tab)
-        assert float(re.search(r"\)>([0-9.]+),", dom).group(1)) == checks.POWER_LIMIT_DB
+    for key, tab in (("200G", "Summary"), ("400G", "Summary"), ("800G-SONIC", "Pre-FEC BER")):
+        ber = _rule_formulas(key, tab)
+        assert float(re.search(r">=([0-9.E+-]+),", ber).group(1)) == checks.BER_LIMIT
+    for key, tab in (("200G", "Step-5 (DOM)"), ("400G", "Step-5"), ("800G-SONIC", "TX RX Power")):
+        power = _rule_formulas(key, tab)
+        assert float(re.search(r"\)>([0-9.]+),", power).group(1)) == checks.POWER_LIMIT_DB

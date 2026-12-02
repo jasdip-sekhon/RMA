@@ -6,6 +6,7 @@ TEMPLATE_FILES = {
     "200G": "templates/TH4 Arista command for 200G 2-FR4 testing in Arista TH4_TEMPLATE -.xlsx",
     "400G": "templates/DX5 Arista command for 400G FR4 testing in Arista DX5_TEMPLATE.xlsx",
     "800G": "templates/TH5 Arista command for 800G testing in Arista TH5_TEMPLATE.xlsx",
+    "800G-SONIC": "templates/SN5640 SONiC command for 800G testing_TEMPLATE.xlsx",
 }
 
 
@@ -61,5 +62,26 @@ TEMPLATES = {
         Step("Result-3",     "Test command!Q3:Q34", "B2", None,      2,    "module"),  # Serial number
         Step("Result-4",     "Test command!U3:U34", "B2", None,      16),              # TX/RX power
         Step("Result-5",     "Test command!X3:X34", "B5", "columns", None),            # FEC histograms
+    ],
+    "800G-SONIC": [
+        # NVIDIA SN5640 on SONiC. All 64 cages, each split 8 x 100G: cage N is etpN, lanes
+        # Ethernet 8(N-1) to 8(N-1)+7. Every command greps its output down to a fixed line
+        # count. The histogram has no grep, so it ends in "| cat" in case SONiC pages it.
+        # SONiC's FEC_PRE_BER is a live rate, so there is no step that clears counters.
+        # Each SONiC show command takes 0.3 to 6 s on the switch, as long for all 514
+        # interfaces as for one. So the first step saves fec-stats, interfaces status and
+        # the transceiver eeprom once in /tmp, and each cage greps its lines from there.
+        # One measurement per tab, each named for what it holds, in the 400G Step-1 layout:
+        # commands in B (formulas pointing at Test command), the pasted output in G, and a
+        # per-cage table in M and N (formulas reading G). Summary C and F read the tables of
+        # Serial Number and Temperature.
+        #    tab              commands  paste special lines check
+        Step("Test command",  "J3:J5",  None, None),                         # Saves the 3 tables
+        Step("Pre-FEC BER",   "B3:B66", "G2", None,   8,    "sonic_ber"),
+        Step("Link Status",   "B3:B66", "G2", None,   8,    "sonic_link"),   # The Oper column
+        Step("Temperature",   "B3:B66", "G2", None),
+        Step("Serial Number", "B3:B66", "G2", None,   1,    "module"),
+        Step("TX RX Power",   "B3:B66", "G2", None,   16,   "sonic_power"),  # RX1-8, then TX1-8
+        Step("FEC Histogram", "B3:B66", "G2", None,   None),                 # Lane 1 of each cage
     ],
 }
