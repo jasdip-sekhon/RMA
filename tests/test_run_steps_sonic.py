@@ -5,6 +5,7 @@ import re
 
 import openpyxl
 
+import checks
 import main
 import templates
 from fakes import fake_connection
@@ -49,11 +50,19 @@ def _power_lines(cage, tx, rx):
     return lines
 
 
-def _histogram(cage):
+def _histogram(cage, bad_bin=None):
+    # Clean codewords in BIN0, none above, unless bad_bin has one.
     lines = ["Symbol Errors Per Codeword       Codewords",
              "----------------------------  ------------"]
     for i in range(16):
-        lines.append("BIN%d                          %d" % (i, cage))
+        count = 0
+        if i == 0:
+            count = cage
+        elif i == bad_bin:
+            count = 1
+        else:
+            pass   # A clean bin.
+        lines.append("BIN%d                          %d" % (i, count))
     return lines
 
 
@@ -100,9 +109,9 @@ def _reply_cage3_empty(cmd):
     return reply
 
 
-def _reply_three_failures(cmd):
-    # Cage 10 lane 4 has a high BER, cage 20 lane 2's Tx and Rx are 3 dB apart, and
-    # cage 40 lane 8 is down with a module in.
+def _reply_four_failures(cmd):
+    # Cage 10 lane 4 has a high BER, cage 20 lane 2's Tx and Rx are 3 dB apart, cage 40
+    # lane 8 is down with a module in, and cage 50 has a codeword in FEC bin 5.
     reply = _fake_sonic_reply(cmd)
     cage = 0
     if " > /tmp/" not in cmd:
@@ -115,6 +124,8 @@ def _reply_three_failures(cmd):
         reply = "\n".join(_power_lines(20, ["1.5"] * 8, rx))
     elif "rma_status" in cmd and cage == 40:
         reply = reply.replace(_status_line(40, 8, "up"), _status_line(40, 8, "down"))
+    elif "fec-histogram" in cmd and cage == 50:
+        reply = "\n".join(_histogram(50, 5))
     return reply
 
 
@@ -363,17 +374,41 @@ def test_sonic_empty_cage_keeps_later_cages_aligned():
 
 def test_sonic_all_cages_passing_leaves_pass_fail_blank():
     workbook, sent, outputs = _run(_fake_sonic_reply)
-    main._mark_fails(workbook, outputs)
+    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == []
 
 
-def test_sonic_ber_power_and_link_failures_mark_their_cages():
-    workbook, sent, outputs = _run(_reply_three_failures)
-    main._mark_fails(workbook, outputs)
-    assert _fail_rows(workbook) == [11, 21, 41]
+def test_sonic_ber_power_link_and_fec_bin_failures_mark_their_cages():
+    workbook, sent, outputs = _run(_reply_four_failures)
+    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    assert _fail_rows(workbook) == [11, 21, 41, 51]
+
+
+def test_sonic_fec_bin_4_passes():
+    def reply(cmd):
+        result = _fake_sonic_reply(cmd)
+        if "fec-histogram" in cmd and _cage_of(cmd) == 50:
+            result = "\n".join(_histogram(50, 4))
+        return result
+
+    workbook, sent, outputs = _run(reply)
+    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    assert _fail_rows(workbook) == []
+
+
+def test_sonic_hot_module_marks_its_cage_fail():
+    def reply(cmd):
+        result = _fake_sonic_reply(cmd)
+        if "Temperature:" in cmd and _cage_of(cmd) == 30:
+            result = "                Temperature: 70.5C"
+        return result
+
+    workbook, sent, outputs = _run(reply)
+    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    assert _fail_rows(workbook) == [31]
 
 
 def test_sonic_empty_cage_is_not_failed_although_its_lanes_are_down():
     workbook, sent, outputs = _run(_reply_cage3_empty)
-    main._mark_fails(workbook, outputs)
+    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == []

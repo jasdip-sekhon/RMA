@@ -69,7 +69,7 @@ def fake_switch_reply(cmd):
         # A tiny passing rate whose last digits name the port, such as 1.0E-107.
         reply = "  Pre-FEC bit error rate      1.0E-1%02d" % port_of(cmd)
     elif cmd.endswith("grep -i case"):
-        reply = "   Case temperature   temp-%02d" % port_of(cmd)
+        reply = "   Case temperature   45.%02d C" % port_of(cmd)
     elif cmd.endswith("error-correction histogram"):
         port = port_of(cmd)
         lines = [" Ethernet%d/1" % port]

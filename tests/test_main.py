@@ -40,17 +40,37 @@ def _skip_switch(template_key, workbook):
 
 def test_parse_args_returns_known_key(monkeypatch):
     monkeypatch.setattr("sys.argv", ["main.py", "200G"])
-    assert main._parse_args() == "200G"
+    assert main._parse_args() == ("200G", False)
 
 
 def test_parse_args_accepts_the_sonic_key(monkeypatch):
     monkeypatch.setattr("sys.argv", ["main.py", "800G-SONIC"])
-    assert main._parse_args() == "800G-SONIC"
+    assert main._parse_args() == ("800G-SONIC", False)
 
 
-def test_usage_lists_every_template_key(monkeypatch):
+def test_parse_args_accepts_overnight_on_800g(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["main.py", "800G", "overnight"])
+    assert main._parse_args() == ("800G", True)
+    monkeypatch.setattr("sys.argv", ["main.py", "800G-SONIC", "overnight"])
+    assert main._parse_args() == ("800G-SONIC", True)
+
+
+def test_parse_args_refuses_overnight_where_it_has_no_rule(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["main.py", "400G", "overnight"])
+    with pytest.raises(SystemExit, match="usage"):
+        main._parse_args()
+
+
+def test_parse_args_refuses_an_unknown_third_word(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["main.py", "800G", "nightly"])
+    with pytest.raises(SystemExit, match="usage"):
+        main._parse_args()
+
+
+def test_usage_lists_every_template_key_and_the_overnight_ones(monkeypatch):
     monkeypatch.setattr("sys.argv", ["main.py"])
-    with pytest.raises(SystemExit, match=r"200G\|400G\|800G\|800G-SONIC"):
+    usage = r"200G\|400G\|800G\|800G-SONIC, or 800G\|800G-SONIC overnight"
+    with pytest.raises(SystemExit, match=usage):
         main._parse_args()
 
 
@@ -92,7 +112,7 @@ def test_run_on_switch_closes_connection_when_a_step_fails(monkeypatch):
 def test_save_copy_writes_key_and_timestamp_name_in_results_folder(monkeypatch, tmp_path):
     results = tmp_path / "RMA results"
     monkeypatch.setattr(main, "RESULTS_FOLDER", results)
-    out = main._save_copy("200G", openpyxl.Workbook())
+    out = main._save_copy("200G", False, openpyxl.Workbook())
     saved = []
     for path in results.glob("*.xlsx"):
         saved.append(path)
@@ -113,6 +133,8 @@ def test_main_opens_the_saved_copy(monkeypatch, tmp_path):
     assert opened[0].parent == tmp_path
 
 
-def test_sonic_switch_allows_30_s_per_command():
-    # SONiC's fec-stats takes about 6 s, too close to netmiko's default 10 s timeout.
-    assert main.SWITCHES["800G-SONIC"]["read_timeout_override"] == 30
+
+def test_save_copy_names_an_overnight_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "RESULTS_FOLDER", tmp_path)
+    out = main._save_copy("800G", True, openpyxl.Workbook())
+    assert re.fullmatch(r"800G-overnight_\d{8}_\d{6}\.xlsx", out.name)

@@ -40,9 +40,21 @@ HIGHLIGHTS = [
     ("400G", "Step-5", "D5:J300"),
     ("800G", "Result-1", "B2:B289"),      # Per lane, as 800G's Summary has no BER column
     ("800G", "Result-1", "F2:F289"),
+    ("800G", "Result-1", "K2:K289"),      # SNR of 20 dB or less, per lane
+    ("800G", "Result-4", "B2:B600"),      # Tx and Rx 2 dB or more apart, per lane
+    ("800G", "Result-5", "B5:FE400"),     # FEC bin 5 and up, in every column group
+    ("400G", "Step-7 ", "D2:D700"),       # FEC bin 8 and up
+    ("400G", "Step-6", "P2:P33"),         # Case temperature of 70 C or more
+    ("400G", "Summary", "I2:I33"),
+    ("800G", "Result-2", "B2:B66"),
+    ("800G", "Summary", "F2:F33"),
     ("800G-SONIC", "Pre-FEC BER", "G2:G577"),   # Pasted output, 64 cages x 9 rows
     ("800G-SONIC", "Link Status", "G2:G577"),
     ("800G-SONIC", "TX RX Power", "G2:G1089"),  # Pasted output, 64 cages x 17 rows
+    ("800G-SONIC", "FEC Histogram", "G2:G1217"),  # Pasted output, 64 cages x 19 rows
+    ("800G-SONIC", "Temperature", "G2:G129"),     # Pasted output, 64 cages x 2 rows
+    ("800G-SONIC", "Temperature", "N3:N66"),
+    ("800G-SONIC", "Summary", "I2:I65"),
     ("800G-SONIC", "Pre-FEC BER", "N3:N66"),    # The per-cage tables
     ("800G-SONIC", "Link Status", "N3:N66"),
     ("800G-SONIC", "TX RX Power", "N3:N66"),
@@ -102,10 +114,13 @@ def _checks_of(key):
 
 
 def test_each_template_checks_the_module_and_every_spec_it_shows():
-    assert _checks_of("200G") == ["ber", "link", "module", "power", "protocol"]
-    assert _checks_of("400G") == ["ber", "connected", "module", "power"]
-    assert _checks_of("800G") == ["ber", "link", "module"]
-    assert _checks_of("800G-SONIC") == ["module", "sonic_ber", "sonic_link", "sonic_power"]
+    assert _checks_of("200G") == ["ber", "dom", "link", "module", "protocol"]
+    assert _checks_of("400G") == ["ber", "case_temp", "connected", "dom", "fec_bins",
+                                  "module"]
+    assert _checks_of("800G") == ["ber", "case_temp", "fec_bins", "lane_power", "link",
+                                  "module", "snr"]
+    assert _checks_of("800G-SONIC") == ["fec_bins", "lane_power", "module", "sonic_ber",
+                                        "sonic_link", "sonic_temp"]
 
 
 def _rule_formulas(key, tab):
@@ -117,12 +132,64 @@ def _rule_formulas(key, tab):
     return " ".join(formulas)
 
 
+# Which tab's yellow rules hold each limit.
+LIMIT_RULES = [
+    ("200G", "Summary", "ber"), ("400G", "Summary", "ber"), ("800G", "Result-1", "ber"),
+    ("800G-SONIC", "Pre-FEC BER", "ber"),
+    ("200G", "Step-5 (DOM)", "power_db"), ("400G", "Step-5", "power_db"),
+    ("800G-SONIC", "TX RX Power", "power_db"), ("800G", "Result-4", "power_db"),
+    ("200G", "Step-5 (DOM)", "temp_c"), ("400G", "Step-5", "temp_c"),
+    ("400G", "Step-6", "temp_c"), ("800G", "Summary", "temp_c"),
+    ("800G-SONIC", "Temperature", "temp_c"),
+    ("400G", "Step-7 ", "fec_bin"), ("800G", "Result-5", "fec_bin"),
+    ("800G-SONIC", "FEC Histogram", "fec_bin"),
+    ("800G", "Result-1", "snr_db"),
+]
+
+
+def _rule_numbers(key, tab):
+    # Every number a tab's rules compare against, such as the 2 in ">=2,".
+    found = re.findall(r"(?:>=|<=|>)([0-9.]+(?:E[+-]?[0-9]+)?),", _rule_formulas(key, tab))
+    numbers = []
+    for i in range(len(found)):
+        numbers.append(float(found[i]))
+    return numbers
+
+
 def test_yellow_highlights_use_the_same_limits_as_checks():
-    # The yellow rules in the masters and checks.py must agree, or a cell could be
-    # yellow while its port passes.
-    for key, tab in (("200G", "Summary"), ("400G", "Summary"), ("800G-SONIC", "Pre-FEC BER")):
-        ber = _rule_formulas(key, tab)
-        assert float(re.search(r">=([0-9.E+-]+),", ber).group(1)) == checks.BER_LIMIT
-    for key, tab in (("200G", "Step-5 (DOM)"), ("400G", "Step-5"), ("800G-SONIC", "TX RX Power")):
-        power = _rule_formulas(key, tab)
-        assert float(re.search(r"\)>([0-9.]+),", power).group(1)) == checks.POWER_LIMIT_DB
+    # Each master's yellow rules and its rate's row in checks.LIMITS must agree, or a cell
+    # could be yellow while its port passes.
+    for i in range(len(LIMIT_RULES)):
+        key, tab, name = LIMIT_RULES[i]
+        assert checks.LIMITS[key][name] in _rule_numbers(key, tab), (key, tab, name)
+
+
+def test_power_rules_fail_at_exactly_the_limit():
+    # "Less than 2 dB" passes, so exactly 2 is yellow: the rule says ">=", not ">".
+    for key, tab in (("200G", "Step-5 (DOM)"), ("400G", "Step-5"), ("800G-SONIC", "TX RX Power"),
+                     ("800G", "Result-4")):
+        formulas = _rule_formulas(key, tab)
+        assert ">2," not in formulas, (key, tab)
+        assert ">=2," in formulas, (key, tab)
+
+
+# The limits each check reads from its rate's row in checks.LIMITS.
+LIMITS_USED = {"ber": ["ber"], "sonic_ber": ["ber"], "dom": ["temp_c", "power_db"],
+               "case_temp": ["temp_c"], "sonic_temp": ["temp_c"], "lane_power": ["power_db"],
+               "fec_bins": ["fec_bin"], "snr": ["snr_db"], "link": [], "connected": [],
+               "protocol": [],
+               "sonic_link": [], "module": []}
+
+
+def test_limits_have_one_row_per_template():
+    assert sorted(checks.LIMITS) == sorted(templates.TEMPLATE_FILES)
+
+
+def test_every_check_a_template_runs_has_its_limit_set():
+    # A limit that is None (no spec yet) or left out (not measured) can't be used.
+    for key in templates.TEMPLATES:
+        checks_run = _checks_of(key)
+        for i in range(len(checks_run)):
+            needed = LIMITS_USED[checks_run[i]]
+            for j in range(len(needed)):
+                assert checks.LIMITS[key].get(needed[j]) is not None, (key, checks_run[i])

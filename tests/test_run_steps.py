@@ -7,6 +7,7 @@ import openpyxl
 import pytest
 from openpyxl.utils import get_column_letter
 
+import checks
 import main
 import templates
 from fakes import (HISTOGRAM_LINES, PORTS_800G, PROMPT, TRANSCEIVER_OUTPUT,
@@ -39,11 +40,17 @@ def _link_lane(port, lane):
 
 
 def _snr_lane(port, lane):
-    return "   SNR  dB-%02d-L%d" % (port, lane)
+    # Every lane above 20 dB, and each line unique to its port and lane.
+    return "   SNR   2%d.%02d dB" % (lane, port)
 
 
-def _power_lane(port, lane):
-    return "   Optical TX/RX power  dBm-%02d-L%d" % (port, lane)
+def _power_lane(port, line):
+    # Lines 1 to 16: TX then RX for each of the 8 lanes, 0.5 dB apart.
+    if line % 2 == 1:
+        result = "   Optical TX power   1.%02d dBm" % port
+    else:
+        result = "   Optical RX power   0.%02d dBm" % port
+    return result
 
 
 def _lanes(make_line, port, count):
@@ -67,7 +74,7 @@ def _fake_800g_reply(cmd):
     elif cmd.endswith("grep -i SNR"):
         reply = _lanes(_snr_lane, port, 8)
     elif cmd.endswith("grep -i case"):
-        reply = "   Case temperature   temp-%02d" % port
+        reply = "   Case temperature   45.%02d C" % port
     elif cmd.endswith("grep -i SN"):
         # "grep -i SN" also matches the "Lane SNR(dB)" header, so it prints 2 lines.
         reply = "  Transceiver SN   SN%02d\n    Lane  SNR(dB)    VEYE(U,M,L)" % port
@@ -324,7 +331,7 @@ def test_run_steps_400g_step6_case_temp_lands_where_column_p_reads():
     assert worksheet["D2"].value.startswith(PROMPT + "show interfaces Et1/1-$ transceiver")
     for port in range(1, 33):
         cell = "D" + str(2 * port + 1)
-        assert worksheet[cell].value == "   Case temperature   temp-%02d" % port
+        assert worksheet[cell].value == "   Case temperature   45.%02d C" % port
 
 
 def test_run_steps_400g_step7_histogram_first_port_has_no_echo():
@@ -346,8 +353,8 @@ def test_run_steps_400g_empty_port_keeps_later_ports_aligned():
     for tab, col in (("Step-1", "G"), ("Step-4 ", "G"), ("Step-6", "D")):
         worksheet = workbook[tab]
         assert worksheet[col + "11"].value == " "
-        assert worksheet[col + "13"].value.endswith("06")
-        assert worksheet[col + "65"].value.endswith("32")
+        assert worksheet[col + "13"].value.rstrip(" C").endswith("06")   # " C" on temps
+        assert worksheet[col + "65"].value.rstrip(" C").endswith("32")
 
 
 # ---------- 800G (TH5) ----------
@@ -387,7 +394,7 @@ def test_run_steps_800g_result2_case_temp_lands_where_summary_f_reads():
     worksheet = workbook["Result-2"]
     for k in range(32):
         cell = "B" + str(3 + 2 * k)
-        assert worksheet[cell].value == "   Case temperature   temp-%02d" % PORTS_800G[k]
+        assert worksheet[cell].value == "   Case temperature   45.%02d C" % PORTS_800G[k]
 
 
 def test_run_steps_800g_result3_sn_lands_where_result5_row2_reads():
@@ -407,7 +414,8 @@ def test_run_steps_800g_result4_tx_rx_is_16_lines_per_port():
     for k in range(32):
         echo_row = 2 + 17 * k
         assert worksheet["B" + str(echo_row)].value.startswith(PROMPT)
-        assert worksheet["B" + str(echo_row + 16)].value.endswith("-%02d-L16" % PORTS_800G[k])
+        assert worksheet["B" + str(echo_row + 1)].value == _power_lane(PORTS_800G[k], 1)
+        assert worksheet["B" + str(echo_row + 16)].value == _power_lane(PORTS_800G[k], 16)
 
 
 def test_run_steps_800g_result5_one_histogram_per_column_group_from_row5():
@@ -455,7 +463,7 @@ def _fail_rows(workbook):
 def _run_and_judge(key, reply):
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
     outputs = main._run_steps(fake_connection(reply), workbook, PROMPT, templates.TEMPLATES[key])
-    main._mark_fails(workbook, outputs)
+    main._mark_fails(workbook, outputs, checks.LIMITS[key])
     return workbook
 
 
@@ -502,6 +510,13 @@ def _reply_800g_one_bad_lane_on_port5(cmd):
     return reply
 
 
+def _reply_800g_fec_bin5_on_port6_lane3(cmd):
+    reply = _fake_800g_reply(cmd)
+    if cmd.endswith("histogram") and port_of(cmd) == 6:
+        reply = reply + "\n Ethernet6/3\n  Bin5   1   1   0:00:05 ago"
+    return reply
+
+
 def test_all_ports_passing_leaves_pass_fail_blank():
     assert _fail_rows(_run_and_judge("200G", fake_switch_reply)) == []
     assert _fail_rows(_run_and_judge("400G", fake_switch_reply)) == []
@@ -522,6 +537,73 @@ def test_200g_link_down_fails_but_a_port_without_a_module_stays_blank():
 
 def test_400g_notconnect_marks_its_port_fail():
     assert _fail_rows(_run_and_judge("400G", _reply_port3_notconnect)) == [4]
+
+
+def _reply_400g_port7_hot(cmd):
+    reply = fake_switch_reply(cmd)
+    if cmd.endswith("grep -i case") and port_of(cmd) == 7:
+        reply = "   Case temperature   70.00 C"
+    return reply
+
+
+def _reply_800g_port5_hot(cmd):
+    reply = _fake_800g_reply(cmd)
+    if cmd.endswith("grep -i case") and port_of(cmd) == 5:
+        reply = "   Case temperature   71.25 C"
+    return reply
+
+
+def _reply_400g_port3_bin8(cmd):
+    reply = fake_switch_reply(cmd)
+    if cmd.endswith("histogram") and port_of(cmd) == 3:
+        reply = reply.replace("  Bin8  0", "  Bin8  4")
+    return reply
+
+
+def test_400g_fec_bin_8_marks_its_port_fail():
+    assert _fail_rows(_run_and_judge("400G", _reply_400g_port3_bin8)) == [4]
+
+
+def test_400g_case_temp_of_70_marks_its_port_fail():
+    assert _fail_rows(_run_and_judge("400G", _reply_400g_port7_hot)) == [8]
+
+
+def _reply_800g_port2_lane4_low_snr(cmd):
+    reply = _fake_800g_reply(cmd)
+    if cmd.endswith("grep -i SNR") and port_of(cmd) == 2:
+        lines = reply.split("\n")
+        lines[3] = "   SNR   19.50 dB"
+        reply = "\n".join(lines)
+    return reply
+
+
+def test_800g_low_snr_on_one_lane_fails_the_port_in_test_order():
+    # Port 2 is the second port tested, so it is Summary row 3.
+    assert _fail_rows(_run_and_judge("800G", _reply_800g_port2_lane4_low_snr)) == [3]
+
+
+def _reply_800g_port9_lane3_power_apart(cmd):
+    reply = _fake_800g_reply(cmd)
+    if cmd.endswith("grep -i optical") and port_of(cmd) == 9:
+        lines = reply.split("\n")
+        lines[5] = "   Optical RX power   -1.20 dBm"   # Lane 3's RX, 2.29 dB below its TX
+        reply = "\n".join(lines)
+    return reply
+
+
+def test_800g_lane_power_apart_fails_the_port_in_test_order():
+    # Port 9 is the fifth port tested, so it is Summary row 6.
+    assert _fail_rows(_run_and_judge("800G", _reply_800g_port9_lane3_power_apart)) == [6]
+
+
+def test_800g_hot_module_fails_the_port_in_test_order():
+    # Port 5 is the third port tested, so it is Summary row 4.
+    assert _fail_rows(_run_and_judge("800G", _reply_800g_port5_hot)) == [4]
+
+
+def test_800g_fec_bin_5_on_one_lane_fails_the_port_in_test_order():
+    # Port 6 is the fourth port tested, so it is Summary row 5.
+    assert _fail_rows(_run_and_judge("800G", _reply_800g_fec_bin5_on_port6_lane3)) == [5]
 
 
 def test_800g_one_bad_lane_fails_the_port_in_test_order():

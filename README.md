@@ -60,6 +60,12 @@ In the `RMA` folder, double-click the file for the data rate you're testing:
 - `Run 800G.bat` (the Arista 800G switch)
 - `Run 800G SONiC.bat` (the NVIDIA SN5640 SONiC switch, all 64 cages)
 
+For an overnight test on 800G, use `Run 800G overnight.bat` or `Run 800G SONiC
+overnight.bat` instead. They run the same test, but allow FEC histogram bins 0 to 5
+instead of 0 to 4 when they mark ports `Fail`. A bin 5 line still shows yellow, because
+the templates highlight the normal limit, so go by the Pass/Fail column on an overnight
+run.
+
 A window opens and shows every command and what the switch sends back, as a terminal
 would. A line starting `==` ends each step and says how long it took. Then you see the
 number of failing ports and the file it saved. Your output and times will differ from
@@ -91,7 +97,8 @@ You can also run it from a terminal in the `RMA` folder:
 ## Output
 
 - Each run saves a new file in the **`RMA results`** folder inside your `Documents`
-  folder, named `<rate>_<YYYYmmdd_HHMMSS>.xlsx`. The folder is created on the first run.
+  folder, named `<rate>_<YYYYmmdd_HHMMSS>.xlsx`, or `<rate>-overnight_...` for an
+  overnight run. The folder is created on the first run.
   Rename the file as you normally would, for example with the RMA and lot number.
 - The templates in `templates\` are only read, never changed.
 - **Save the file once in Excel before sharing.** The run opens it in Excel for you.
@@ -102,7 +109,11 @@ You can also run it from a terminal in the `RMA` folder:
 - **Yellow cells are failures.** Excel highlights them as soon as the file opens:
   - Pre-FEC BER of 1E-06 or worse
   - link status or line protocol that isn't up
-  - a lane whose Tx and Rx power are more than 2 dB apart, in the DOM tab
+  - a lane whose Tx and Rx power are 2 dB or more apart
+  - a module temperature of 70°C or more
+  - on 800G, a lane SNR of 20 dB or less
+  - any codewords in a FEC histogram bin above what's allowed. 800G and 800G SONiC
+    allow bins 0 to 4 (0 to 5 on an overnight run). 400G allows bins 0 to 7.
 
   These show on the Summary and on each step tab's result column. On 800G and 800G
   SONiC, BER and link status are highlighted per lane: in `Result-1` on 800G, and on
@@ -130,12 +141,12 @@ If a run stops, nothing is saved. Fix the cause and run it again from the start.
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `TCP connection to device failed`                    | The switch didn't answer.                                                                         | Check you're on the lab network and the switch is up (`ping` its address).                                                             |
 | `Authentication to device failed`                    | The username or password was refused.                                                             | Check the switch's entry in `SWITCHES` in `main.py`.                                                                                 |
-| `Timed out on: <command>`                            | The switch took longer than 10 s (30 s on SONiC) to answer that command.                          | Check the switch is still reachable, then run again.                                                                                     |
+| `Timed out on: <command>`                            | The switch took longer than 10 s to answer that command.                                          | Check the switch is still reachable, then run again.                                                                                     |
 | `Switch error on: <command> -> ...`                  | The switch rejected the command. Arista starts the message with `%`, SONiC with `Usage:`, `Error:` or `-bash:`. | Check the command in the template tab named in the message.                                                                              |
 | `Header not found in output of: <command>`           | A table command (DOM, `sho int sta`) returned no table.                                         | Check the switch and the modules, then run again.                                                                                        |
 | `Expected 1 line(s) per port, got 2 from: <command>` | A port printed more lines than the template expects, so its results would land on the wrong rows. | Don't run it again. Report it to whoever maintains this tool, because the switch output has changed and `templates.py` needs updating. |
 | `ValueError: could not convert string to float: ...` | A BER or DOM line didn't have a number where the pass/fail check expected one.                    | Don't run it again. Report it to whoever maintains this tool, because the switch output has changed and `checks.py` needs updating.    |
-| `usage: python main.py 200G\|400G\|800G\|800G-SONIC`    | The data rate was missing or misspelled.                                                          | Run it again with `200G`, `400G`, `800G` or `800G-SONIC`.                                                                          |
+| `usage: python main.py 200G\|400G\|800G\|800G-SONIC, or 800G\|800G-SONIC overnight` | The data rate was missing or misspelled, or `overnight` was given for a rate without an overnight rule. | Run it again with `200G`, `400G`, `800G` or `800G-SONIC`, adding `overnight` only after `800G` or `800G-SONIC`. |
 | `FileNotFoundError: ... templates/...`               | It was started from a terminal outside the `RMA` folder.                                        | Use the `Run ... .bat` files, or `cd` into the `RMA` folder first.                                                                 |
 
 ## Tests
@@ -153,7 +164,7 @@ access. They take a few seconds. Run them after any change.
 
 | File                                                 | Purpose                                                                      |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Run 200G.bat`, `Run 400G.bat`, `Run 800G.bat`, `Run 800G SONiC.bat` | Double-click launchers                                     |
+| `Run 200G.bat`, `Run 400G.bat`, `Run 800G.bat`, `Run 800G SONiC.bat`, and the two 800G `overnight` ones | Double-click launchers |
 | `main.py`                                          | Entry point, with the switch details (`SWITCHES`), the results folder (`RESULTS_FOLDER`) and the run order |
 | `templates.py`                                     | Each template's file and, per tab, where commands are read and output goes   |
 | `excel.py`                                         | Reads commands from the workbook, shapes the output, pastes it               |

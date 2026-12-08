@@ -23,8 +23,8 @@ One switch per data rate:
 | 800G | TH5              | `TH5_Arista_command_for_800G_...TEMPLATE`       |
 | 800G-SONIC | NVIDIA SN5640, SONiC 202412 | `SN5640 SONiC command for 800G testing_TEMPLATE` |
 
-The SONiC switch (`device_type: linux`, 192.168.11.213) is also `SWITCHES["sonic"]`, kept
-for SSH testing. See *SONiC (800G-SONIC)* below.
+The SONiC switch is `device_type: linux` (192.168.11.213). The `__main__` block in `ssh.py`
+connects to it for a quick SSH check. See *SONiC (800G-SONIC)* below.
 
 ## Requirements
 
@@ -35,7 +35,8 @@ for SSH testing. See *SONiC (800G-SONIC)* below.
 - **Output identical to a manual paste.** Same rows, same echo lines, same order as a
   PuTTY paste, so the workbook's fixed-position formulas keep working (see
   *Paste format rules*).
-- **Never overwrite the template.** Save a new `<key>_<YYYYmmdd_HHMMSS>.xlsx` (e.g.
+- **Never overwrite the template.** Save a new `<key>_<YYYYmmdd_HHMMSS>.xlsx`
+  (`<key>-overnight_...` for an overnight run) (e.g.
   `200G_20261123_143005.xlsx`) in `RESULTS_FOLDER` (`Documents\RMA results`), then open it
   in Excel; the masters in `templates/` are only ever read.
 - **Fail loudly, no retries.** Any connection, enable, or command failure raises an
@@ -46,7 +47,8 @@ for SSH testing. See *SONiC (800G-SONIC)* below.
   that fails a spec. Leave passing ports and ports with no module blank.
 - **Support all four templates:** 200G (TH4), 400G (DX5), 800G (TH5) and 800G-SONIC
   (SN5640), chosen on the command line (`python main.py 200G`); the file comes from
-  `TEMPLATE_FILES`. The usage message lists the keys from `TEMPLATE_FILES`.
+  `TEMPLATE_FILES`. The usage message lists the keys from `TEMPLATE_FILES`, and the
+  keys of `checks.OVERNIGHT`, which also take `overnight` (`python main.py 800G overnight`).
 
 ### Environment
 
@@ -64,7 +66,7 @@ for SSH testing. See *SONiC (800G-SONIC)* below.
 python main.py 200G | 400G | 800G
         │
         ▼
-_parse_args()                        key; anything else → usage message (SystemExit)
+_parse_args()                        key, overnight; anything else → usage message (SystemExit)
         │
         ▼
 load_workbook(TEMPLATE_FILES[key])   formulas kept; original never written
@@ -89,7 +91,7 @@ _run_steps: for each step (a Step dataclass) in TEMPLATES[key]:       in run ord
 ssh.close(connection)                in finally
         │
         ▼
-_mark_fails(workbook, outputs)       checks.failing_positions → excel.mark_fails (Summary D)
+_mark_fails(workbook, outputs, limits_for(key, overnight)) → failing_positions → mark_fails
         │
         ▼
 save RESULTS_FOLDER/<key>_<YYYYmmdd_HHMMSS>.xlsx
@@ -209,12 +211,13 @@ file never has to be chased backwards into another.
   an argument (`_run_steps(connection, ...)`) so tests can pass a fake. *(dependency
   injection; test doubles / fakes)*
 - **Design patterns in use** (keep to these; don't add new ones without asking):
-  table-driven design (`TEMPLATES`, `TEMPLATE_FILES`, `SWITCHES`), adapter/wrapper
+  table-driven design (`TEMPLATES`, `TEMPLATE_FILES`, `SWITCHES`, `LIMITS`), adapter/wrapper
   (`ssh.py` around Netmiko), dependency injection (`_run_steps(connection, ...)`), a
   pipeline (read commands → run → format → paste), and `main()` as an outline.
-- **Each fact lives in one place.** The data-rate keys (`200G`, `400G`, `800G`, `800G-SONIC`) appear in
-  three tables: `SWITCHES` in `main.py`, and `TEMPLATE_FILES` and `TEMPLATES` in
-  `templates.py`. Adding or renaming a rate means updating all three. Don't copy a fact
+- **Each fact lives in one place.** The data-rate keys (`200G`, `400G`, `800G`,
+  `800G-SONIC`) appear in four tables: `SWITCHES` in `main.py`, `TEMPLATE_FILES` and
+  `TEMPLATES` in `templates.py`, and `LIMITS` in `checks.py`. Adding or renaming a rate
+  means updating all four (a test checks `LIMITS` has a row for every template). Don't copy a fact
   (a cell, a range, a host) into a second place. *(single source of truth; DRY)*
 - **Pin dependency versions** in `requirements.txt` to the major versions known to work
   (`netmiko>=4,<5`, `openpyxl>=3.1,<4`), so a fresh `pip install` can't pull a breaking
@@ -320,26 +323,48 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
 - A step's `check` names what `checks.py` judges in its raw output (the lines from
   `ssh.run`, before echo lines or placeholders are added). A port fails if any of its
   lines fails, so one bad lane fails an 800G port.
-  - `"ber"`: last word of the line `>= BER_LIMIT` (1E-06).
+- The limits are in `checks.LIMITS`, one row per data rate: `ber`, `power_db`, `temp_c`,
+  `fec_bin` and `snr_db`. A limit the rate measures but has no spec for yet is `None`,
+  and one it doesn't measure is left out. A test fails if any step's check would use
+  either. Each master's yellow rules must use its own row's numbers.
+  - `"ber"`: last word of the line `>= ber` (1E-06).
   - `"link"`: the third word of `Interface state ...` isn't `up`.
   - `"protocol"`: a line says `line protocol is` but not `line protocol is up`. Other
     `sho int` lines pass.
   - `"connected"`: a 400G `sho int sta` line doesn't contain the word `connected`.
-  - `"power"`: words 5 and 6 of a DOM line (Tx and Rx) are more than `POWER_LIMIT_DB`
-    (2 dB) apart.
-  - `"sonic_ber"`: word 6 of a SONiC `fec-stats` line (`FEC_PRE_BER`) `>= BER_LIMIT`.
+  - `"dom"`: a DOM line's temperature (word 2) is `>= temp_c` (70 C), or its Tx
+    and Rx (words 5 and 6) are `power_db` (2 dB) or more apart. 200G and 400G.
+  - `"snr"`: 800G Result-1 K, `SNR   23.67 dB`. Word 2 `<= snr_db` (20 dB) fails, so
+    only above 20 passes.
+  - `"case_temp"`: the number in `Case temperature  48.95 C` is `>= temp_c`. 400G
+    Step-6 and 800G Result-2.
+  - `"sonic_temp"`: the number after `Temperature:` (`53.117C`) is `>= temp_c`.
+  - `"sonic_ber"`: word 6 of a SONiC `fec-stats` line (`FEC_PRE_BER`) `>= ber`.
   - `"sonic_link"`: word 8 of a SONiC `interfaces status` line (`Oper`) isn't `up`.
-  - `"sonic_power"`: judged on the whole block, not line by line, because SONiC prints
-    each lane's `TXnPower` and `RXnPower` on separate lines. They are paired by lane.
+  - `"lane_power"` (800G and 800G-SONIC): judged on the whole block, not line by line,
+    because each lane's Tx and Rx are on separate lines. Both switches print the lanes in
+    order, so the nth Tx pairs with the nth Rx. SONiC prints `RX1Power: 1.804dBm` .. RX8,
+    then TX1 .. TX8. Arista 800G prints `Optical TX power  1.51 dBm` then `Optical RX
+    power  1.69 dBm` for each lane, with no lane number. Passes only when Tx and Rx are
+    less than 2 dB apart, so exactly 2 fails. On the recorded 800G sample, Et21 lanes 5-8
+    and Et58 lanes 1-4 fail (Rx 3 to 5 dB below Tx).
+  - `"fec_bins"`: a histogram line `BinN` or `BINN` with N `>= fec_bin` and a
+    codeword count above 0. The header and port lines pass. 800G allows bins 0 to 4
+    (`fec_bin` 5). 400G allows bins 0 to 7 (`fec_bin` 8), and its chip prints `Bin0-7`
+    as one line, which reads as bin 0 and passes.
   - `"module"`: the SN step. A port whose SN output is shorter than `lines_per_port` has
     no module, and is never marked `Fail`, even though its link reads down.
-- `"connected"` and `"power"` are tables of every port, so each line's `EtN/` gives the
+- `"connected"` and `"dom"` are tables of every port, so each line's `EtN/` gives the
   port. That equals the position only because 200G and 400G test ports 1 to 32 in order.
+- **Overnight runs** (`python main.py 800G overnight`, `Run 800G overnight.bat`, and the
+  same for `800G-SONIC`) judge with `checks.limits_for(key, True)`: the rate's `LIMITS`
+  row with `checks.OVERNIGHT` laid over it. Overnight allows 800G FEC bins 0 to 5
+  (`fec_bin` 6). 400G has no overnight rule. The masters' yellow rules stay at the normal
+  limit, so a bin 5 line is yellow on an overnight run although its port isn't `Fail`.
 - Positions count in test order, so Summary row = position + 1 on every template.
 - Passing ports and ports with no module stay blank. A person can type over any cell.
 - A line a check can't read (no number where one should be) raises Python's own
   `ValueError` and stops the run, so a change in the switch output is never hidden.
-- Not yet checked: Arista 800G Tx/Rx power (Result-4), and temperature on any template.
 
 ## SONiC (800G-SONIC)
 
@@ -368,8 +393,9 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   cage's commands take lane 1's section with `sed -n '/^EthernetX: /,/^EthernetX+1: /p'`.
   Its grep output was checked to equal the per-port command's, for a cage with a module
   and for empty cages 1 and 64. `fec-histogram` is still run per cage (no saved form).
-- `SWITCHES["800G-SONIC"]` sets netmiko's `read_timeout_override` to 30 s, because
-  `fec-stats` is too close to the default 10 s.
+- Every command uses netmiko's default 10 s timeout. `fec-stats`, the slowest, took
+  about 6 s with one module in. If it times out once all 64 cages are full, add
+  `"read_timeout_override": 20` to `SWITCHES["800G-SONIC"]`.
 - `ssh.run` stops on lines starting `% ` (EOS), and on SONiC's `Usage: `, `Error: ` and
   `-bash: `. A bad SONiC command was seen to print `Usage: show interfaces [OPTIONS] ...`.
 - The master was built from scratch with openpyxl (it had no manual version). Its tabs
@@ -448,21 +474,29 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   - Link status not up. Summary H (200G `Interface state up`, 400G `connected`), and
     Result-1 F per lane on 800G.
   - 200G line protocol not `line protocol is up`. Summary I.
-  - Tx and Rx more than 2 dB apart (exactly 2 passes). The DOM tab's lane rows on 200G
-    and 400G, across D:J so the whole line is yellow. The formula reads `$D5`. It stops
-    at J because a `PORT #` side table starts in column K.
+  - Tx and Rx 2 dB or more apart (exactly 2 fails), or temperature 70 C or more. The
+    DOM tab's lane rows on 200G and 400G, across D:J so the whole line is yellow. The
+    formula reads `$D5`. It stops at J because a `PORT #` side table starts in column K.
   - The same rules on each step tab's one-line-per-port column: Step-3 and Step-4
-    column O (200G, 400G) and 200G Step-6 column P. 400G Step-6 P is temperature, so
-    it has no rule.
+    column O (200G, 400G) and 200G Step-6 column P.
+  - 800G SNR of 20 dB or less, per lane: Result-1 K2:K289, on lines starting `SNR`.
+  - Case temperature 70 C or more, on lines containing `Case temperature`: 400G Step-6
+    P (its header says `Line Protocol`, but it holds the case temperature) and Summary
+    I, 800G Result-2 B and Summary F, and SONiC `Temperature` G and N and Summary I.
   - Each rule reads the number or word out of the pasted line, so it goes blank, not
     yellow, for echo lines, headers and empty ports. `tests/test_templates.py` checks
     the rules are present. Excel's colouring was checked by hand on real and sample
     output.
+  - FEC histogram bin 5 or higher with a count above 0, on the bin's own line: 800G
+    Result-5 B5:FE400 (every column group, with room for a hand paste lower down) and
+    SONiC `FEC Histogram` G. On 400G, bin 8 or higher: Step-7 D2:D700. Both use the same formula text, which reads the bin number
+    after `Bin` (case doesn't matter in Excel) and the count, its second word.
   - A typed `Fail` in Summary D2:D33 turns **red** (a second, red `dxf`), matching how
     people mark failures by hand. The comparison ignores case and spaces. `Pass` stays
     plain.
-  - Not yet covered: 800G Tx/Rx power (no recorded Result-4 output to write the rule
-    against) and temperature (no spec).
+  - 800G Tx and Rx 2 dB or more apart: Result-4 B2:B600. A TX line is compared with the
+    RX line below it, and an RX line with the TX line above it, so both lines of a bad
+    lane are yellow.
 - 800G `Test command` col H alternates `grep -i Interface` / `grep -i  Interface` (one or
   two spaces) by row; harmless to EOS, sent verbatim.
 - `Et1/1-$` in TH5/DX5 commands is a native EOS range (one command returns all lanes);

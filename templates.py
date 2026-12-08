@@ -34,46 +34,38 @@ TEMPLATES = {
         Step("Step-2 (Clear status)",  "B3:B34", None, None),                               # Clears counters
         Step("Step-3 (Link Status)",   "B3:B34", "G2", None,              1,  "link"),      # O2 = G3 .. G65
         Step("Step-4 (Pre-FEC BER)",   "B3:B34", "G2", None,              1,  "ber"),       # O2 = G3 .. G65
-        Step("Step-5 (DOM)",           "A5:A5",  "D5", "header",          1,  "power"),     # No formulas
+        Step("Step-5 (DOM)",           "A5:A5",  "D5", "header",          1,  "dom"),       # No formulas
         Step("Step-6 (Line protocol)", "A2:A33", "D2", "skip_first_echo", 20, "protocol"),  # P2 = D2 .. D653
     ],
     "400G": [
-        # The tab names "Step-4 " and "Step-7 " really end in a space in this master.
         #    tab        commands  paste special            lines check
         Step("Step-1",  "B3:B34", "G2", None,              1,    "module"),     # N2 = G3 .. G65
         Step("Step-2",  "B3:B34", None, None),                                  # Clears counters
         Step("Step-3",  "B2:B2",  "G2", "header",          1,    "connected"),  # O2 = G3 .. G34, one table
         Step("Step-4 ", "B3:B34", "G2", None,              1,    "ber"),        # O2 = G3 .. G65
-        Step("Step-5",  "A5:A5",  "D5", "header",          1,    "power"),      # No formulas
-        Step("Step-6",  "A3:A34", "D2", None),                                  # P2 = D3 .. D65
-        Step("Step-7 ", "A3:A34", "D2", "skip_first_echo", None),               # No formulas, any length
+        Step("Step-5",  "A5:A5",  "D5", "header",          1,    "dom"),        # No formulas
+        Step("Step-6",  "A3:A34", "D2", None,              1,    "case_temp"),  # P2 = D3 .. D65
+        Step("Step-7 ", "A3:A34", "D2", "skip_first_echo", None, "fec_bins"),   # No formulas, any length
     ],
     "800G": [
-        # All 800G commands are in the Test command tab. Each "EtN/1-$" command covers
-        # 8 lanes. Only Result-2 and Result-3 feed the Summary. Summary F reads Result-2
-        # B3, B5 .. B65. Summary C reads Result-5 row 2, which reads Result-3 B3, B6 .. B96.
-        # Result-4 power isn't checked yet, as no real output with modules has been seen.
         #    tab             commands               paste special    lines check
         Step("Test command", "B3:B34",              None, None),                       # Clears counters
         Step("Result-1",     "Test command!D3:D34", "B2", None,      8,    "ber"),     # Pre-FEC BER
         Step("Result-1",     "Test command!H3:H34", "F2", None,      8,    "link"),    # Link status
-        Step("Result-1",     "Test command!M3:M34", "K2", None,      8),               # SNR
-        Step("Result-2",     "Test command!O3:O34", "B2", None),                       # Case temperature
+        Step("Result-1",     "Test command!M3:M34", "K2", None,      8,    "snr"),     # SNR
+        Step("Result-2",     "Test command!O3:O34", "B2", None,      1,    "case_temp"),  # Case temperature
         Step("Result-3",     "Test command!Q3:Q34", "B2", None,      2,    "module"),  # Serial number
-        Step("Result-4",     "Test command!U3:U34", "B2", None,      16),              # TX/RX power
-        Step("Result-5",     "Test command!X3:X34", "B5", "columns", None),            # FEC histograms
+        Step("Result-4",     "Test command!U3:U34", "B2", None,      16,   "lane_power"),  # TX/RX power
+        Step("Result-5",     "Test command!X3:X34", "B5", "columns", None, "fec_bins"),  # FEC histograms
     ],
     "800G-SONIC": [
-        # NVIDIA SN5640 on SONiC, all 64 cages (cage N is etpN). The first step saves the
-        # slow show tables once in /tmp, and each cage greps its lines from there, so every
-        # command prints a fixed number of lines. FEC_PRE_BER is live, so nothing is cleared.
         #    tab              commands  paste special lines check
         Step("Test command",  "J3:J5",  None, None),                         # Saves the 3 tables
         Step("Pre-FEC BER",   "B3:B66", "G2", None,   8,    "sonic_ber"),
         Step("Link Status",   "B3:B66", "G2", None,   8,    "sonic_link"),   # The Oper column
-        Step("Temperature",   "B3:B66", "G2", None),
+        Step("Temperature",   "B3:B66", "G2", None,   1,    "sonic_temp"),
         Step("Serial Number", "B3:B66", "G2", None,   1,    "module"),
-        Step("TX RX Power",   "B3:B66", "G2", None,   16,   "sonic_power"),  # RX1-8, then TX1-8
-        Step("FEC Histogram", "B3:B66", "G2", None,   None),                 # Lane 1 of each cage
+        Step("TX RX Power",   "B3:B66", "G2", None,   16,   "lane_power"),   # RX1-8, then TX1-8
+        Step("FEC Histogram", "B3:B66", "G2", None,   None, "fec_bins"),     # Lane 1 of each cage
     ],
 }
