@@ -382,6 +382,10 @@ def test_sonic_ber_power_link_and_fec_bin_failures_mark_their_cages():
     workbook, sent, outputs = _run(_reply_four_failures)
     main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == [11, 21, 41, 51]
+    summary = workbook["Summary"]
+    notes = [summary["E11"].value, summary["E21"].value, summary["E41"].value,
+             summary["E51"].value]
+    assert notes == ["Pre-FEC BER 2.00E-06", "Tx/Rx 3.00 dB", "Link down", "FEC bin 5"]
 
 
 def test_sonic_fec_bin_4_passes():

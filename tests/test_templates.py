@@ -193,3 +193,10 @@ def test_every_check_a_template_runs_has_its_limit_set():
             needed = LIMITS_USED[checks_run[i]]
             for j in range(len(needed)):
                 assert checks.LIMITS[key].get(needed[j]) is not None, (key, checks_run[i])
+
+
+def test_every_summary_has_pass_fail_and_note_where_the_tool_writes():
+    for key in templates.TEMPLATE_FILES:
+        summary = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])[templates.PASS_FAIL_TAB]
+        assert summary["D1"].value == "Pass/Fail", key
+        assert summary["E1"].value == "Note", key

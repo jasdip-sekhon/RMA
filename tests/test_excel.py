@@ -140,12 +140,15 @@ def test_paste_columns_puts_each_block_down_its_own_column_group():
 
 # ---------- mark_fails ----------
 
-def test_mark_fails_writes_fail_on_each_failing_ports_row():
+def test_mark_fails_writes_fail_and_the_note_on_each_failing_ports_row():
     worksheet = openpyxl.Workbook().active
-    excel.mark_fails(worksheet, "D2", [1, 5])
+    excel.mark_fails(worksheet, "D2", "E2", [1, 5], ["Pre-FEC BER 2.50E-06", "Link down"])
     assert worksheet["D2"].value == "Fail"
+    assert worksheet["E2"].value == "Pre-FEC BER 2.50E-06"
     assert worksheet["D6"].value == "Fail"
+    assert worksheet["E6"].value == "Link down"
     assert worksheet["D3"].value is None
+    assert worksheet["E3"].value is None
 
 
 # ---------- get_cmds_from_excel (real templates) ----------

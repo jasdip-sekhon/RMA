@@ -7,12 +7,20 @@ from checks import PortOutput
 SPEC = {"ber": 1e-6, "power_db": 2.0, "temp_c": 70.0, "fec_bin": 5, "snr_db": 20.0}
 
 
+def _fails_with(check, line, limits):
+    return len(checks._line_failures(check, line, limits)) > 0
+
+
 def _fails(check, line):
-    return checks._fails(check, line, SPEC)
+    return _fails_with(check, line, SPEC)
 
 
 def _failing(outputs):
-    return checks.failing_positions(outputs, SPEC)
+    return checks.failing_ports(outputs, SPEC)[0]
+
+
+def _notes(outputs):
+    return checks.failing_ports(outputs, SPEC)[1]
 
 
 # ---------- _fails: one line against one spec ----------
@@ -71,7 +79,7 @@ def test_power_2_db_or_more_apart_fails():
     assert _fails("dom", "Et2/1  44.42  3.33  59.50  2.11  -0.50  0:00:05 ago") is True
 
 
-# ---------- failing_positions: which ports fail ----------
+# ---------- failing_ports: which ports fail ----------
 
 def test_a_failing_line_fails_its_port():
     outputs = [
@@ -247,8 +255,8 @@ def test_snr_of_20_db_or_less_fails():
 
 def test_400g_fec_allows_its_bin0_7_line_and_fails_bin_8():
     limits = checks.LIMITS["400G"]
-    assert checks._fails("fec_bins", "  Bin0-7   99006578856   245   0:00:00 ago", limits) is False
-    assert checks._fails("fec_bins", "  Bin8   1   1   0:00:05 ago", limits) is True
+    assert _fails_with("fec_bins", "  Bin0-7   99006578856   245   0:00:00 ago", limits) is False
+    assert _fails_with("fec_bins", "  Bin8   1   1   0:00:05 ago", limits) is True
 
 
 # ---------- overnight: 800G allows FEC bins 0 to 5 ----------
@@ -256,8 +264,8 @@ def test_400g_fec_allows_its_bin0_7_line_and_fails_bin_8():
 def test_overnight_800g_allows_bin_5_and_fails_bin_6():
     for key in ("800G", "800G-SONIC"):
         limits = checks.limits_for(key, True)
-        assert checks._fails("fec_bins", "  Bin5   3   1   0:00:05 ago", limits) is False
-        assert checks._fails("fec_bins", "  Bin6   1   1   0:00:05 ago", limits) is True
+        assert _fails_with("fec_bins", "  Bin5   3   1   0:00:05 ago", limits) is False
+        assert _fails_with("fec_bins", "  Bin6   1   1   0:00:05 ago", limits) is True
 
 
 def test_overnight_changes_only_the_fec_bins():
@@ -296,3 +304,63 @@ def test_arista_lane_power_pairs_each_tx_with_the_rx_after_it():
     rx[5] = "-0.50"   # Lane 6 is exactly 2 dB apart.
     lines = _arista_lines(["1.50"] * 8, rx)
     assert _failing([PortOutput("lane_power", 3, lines, 16)]) == [3]
+
+
+# ---------- notes: why each failing port failed ----------
+
+def test_note_gives_the_worst_ber_of_a_port():
+    lanes = []
+    for lane in range(8):
+        lanes.append("  Pre-FEC bit error rate      1.00E-09")
+    lanes[2] = "  Pre-FEC bit error rate      1.20E-06"
+    lanes[6] = "  Pre-FEC bit error rate      3.40E-06"
+    assert _notes([PortOutput("ber", 4, lanes, 8)]) == ["Pre-FEC BER 3.40E-06"]
+
+
+def test_note_lists_each_kind_of_failure_once_in_test_order():
+    ber = PortOutput("ber", 2, ["  Pre-FEC bit error rate      2.50E-06"], 1)
+    rx = ["1.5"] * 8
+    rx[4] = "-2.36"   # 3.86 dB below its Tx
+    power = PortOutput("lane_power", 2, _dom_lines(["1.5"] * 8, rx), 16)
+    assert _notes([ber, power]) == ["Pre-FEC BER 2.50E-06; Tx/Rx 3.86 dB"]
+
+
+def test_note_gives_the_lowest_snr():
+    lanes = ["   SNR   19.50 dB", "   SNR   23.10 dB", "   SNR   18.20 dB"]
+    assert _notes([PortOutput("snr", 1, lanes, 3)]) == ["SNR 18.20 dB"]
+
+
+def test_note_for_a_dom_line_names_temperature_and_power():
+    line = "Et2/1      70.20      3.30      80.00    2.11      -0.50     0:00:01 ago"
+    outputs = [PortOutput("dom", 1, [line], 1)]
+    assert _failing(outputs) == [2]
+    assert _notes(outputs) == ["Temperature 70.20 C; Tx/Rx 2.61 dB"]
+
+
+def test_notes_for_failures_without_a_number():
+    link = PortOutput("link", 1, ["  Interface state   down   3   0:11:15 ago"], 1)
+    protocol = PortOutput("protocol", 2, ["Ethernet2/1 is down, line protocol is down"], 1)
+    status = PortOutput("connected", 1, ["Et3/1   notconnect   101   full   400G   x"], 1)
+    assert _notes([link, protocol, status]) == ["Link down", "Line protocol down", "Link down"]
+
+
+def test_notes_for_temperature_and_fec_bins():
+    case = PortOutput("case_temp", 1, ["   Case temperature   71.25 C"], 1)
+    sonic = PortOutput("sonic_temp", 2, ["                Temperature: 70.5C"], 1)
+    bins = ["  Bin5   2   1   0:00:05 ago", "  Bin7   1   1   0:00:05 ago"]
+    fec = PortOutput("fec_bins", 3, bins, None)
+    assert _notes([case, sonic, fec]) == ["Temperature 71.25 C", "Temperature 70.50 C",
+                                          "FEC bin 7"]
+
+
+def test_a_port_without_a_module_gets_no_note():
+    link = PortOutput("link", 5, ["  Interface state   down   3   0:11:15 ago"], 1)
+    no_module = PortOutput("module", 5, [], 1)
+    assert checks.failing_ports([link, no_module], SPEC) == ([], [])
+
+
+def test_positions_and_notes_stay_paired_when_sorted():
+    late = PortOutput("ber", 9, ["  Pre-FEC bit error rate      5.00E-06"], 1)
+    early = PortOutput("link", 3, ["  Interface state   down   3   0:11:15 ago"], 1)
+    assert checks.failing_ports([late, early], SPEC) == ([3, 9], ["Link down",
+                                                                  "Pre-FEC BER 5.00E-06"])

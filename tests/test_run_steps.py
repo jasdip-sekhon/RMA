@@ -527,6 +527,12 @@ def test_200g_high_ber_marks_only_that_port_fail():
     assert _fail_rows(_run_and_judge("200G", _reply_port7_ber_too_high)) == [8]
 
 
+def test_200g_failing_port_gets_its_note_in_the_summary():
+    summary = _run_and_judge("200G", _reply_port7_ber_too_high)["Summary"]
+    assert summary["E8"].value == "Pre-FEC BER 2.50E-06"
+    assert summary["E9"].value is None
+
+
 def test_200g_dom_lane_power_apart_marks_its_port_fail():
     assert _fail_rows(_run_and_judge("200G", _reply_port9_lane_power_apart)) == [10]
 

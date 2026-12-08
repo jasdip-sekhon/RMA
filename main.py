@@ -61,9 +61,10 @@ def _run_steps(connection, workbook, prompt, steps):
 
 
 def _mark_fails(workbook, outputs, limits):
-    fails = checks.failing_positions(outputs, limits)
-    excel.mark_fails(workbook[templates.PASS_FAIL_TAB], templates.PASS_FAIL_CELL, fails)
-    print(str(len(fails)) + " port(s) failed and are marked Fail in the Summary")
+    positions, notes = checks.failing_ports(outputs, limits)
+    excel.mark_fails(workbook[templates.PASS_FAIL_TAB], templates.PASS_FAIL_CELL,
+                     templates.NOTE_CELL, positions, notes)
+    print(str(len(positions)) + " port(s) failed and are marked Fail in the Summary")
 
 
 def _parse_args():

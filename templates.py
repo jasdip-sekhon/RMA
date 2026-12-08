@@ -20,9 +20,11 @@ class Step:
     check: Optional[str] = None         # What checks.py judges in the output, if anything
 
 
-# The tool writes "Fail" here for each failing port. Row 2 is the first port tested.
+# The tool writes "Fail" and a note saying why for each failing port. Row 2 is the first
+# port tested.
 PASS_FAIL_TAB = "Summary"
 PASS_FAIL_CELL = "D2"
+NOTE_CELL = "E2"
 
 # The steps for each template, in the order they run. The note on each row names the
 # formula cells that read its output. "N2 = G3 .. G65" means N2 reads G3, N3 reads G5,
