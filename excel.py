@@ -2,8 +2,7 @@
 COLUMN_GROUP_WIDTH = 5
 
 
-def _get_cell_text(workbook, sheet, coord):
-    value = workbook[sheet][coord].value
+def _get_cell_text(workbook, value):
     # Some command cells are formulas that point at another tab, such as 400G's hidden
     # META RMA CMD tab. The command is in the cell they point at.
     if value.startswith("="):
@@ -20,7 +19,7 @@ def get_cmds_from_excel(workbook, tab, cell_range):
     cmds = []
     rows = workbook[tab][cell_range]
     for i in range(len(rows)):
-        cmds.append(_get_cell_text(workbook, tab, rows[i][0].coordinate))
+        cmds.append(_get_cell_text(workbook, rows[i][0].value))
     return cmds
 
 

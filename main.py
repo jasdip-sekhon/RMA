@@ -3,7 +3,6 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from tracemalloc import start
 
 import openpyxl
 
@@ -94,7 +93,6 @@ def _save_copy(template_key, workbook):
 
 
 def main():
-
     template_key = _parse_args()
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[template_key])
     outputs = _run_on_switch(template_key, workbook)

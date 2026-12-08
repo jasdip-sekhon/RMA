@@ -64,17 +64,9 @@ TEMPLATES = {
         Step("Result-5",     "Test command!X3:X34", "B5", "columns", None),            # FEC histograms
     ],
     "800G-SONIC": [
-        # NVIDIA SN5640 on SONiC. All 64 cages, each split 8 x 100G: cage N is etpN, lanes
-        # Ethernet 8(N-1) to 8(N-1)+7. Every command greps its output down to a fixed line
-        # count. The histogram has no grep, so it ends in "| cat" in case SONiC pages it.
-        # SONiC's FEC_PRE_BER is a live rate, so there is no step that clears counters.
-        # Each SONiC show command takes 0.3 to 6 s on the switch, as long for all 514
-        # interfaces as for one. So the first step saves fec-stats, interfaces status and
-        # the transceiver eeprom once in /tmp, and each cage greps its lines from there.
-        # One measurement per tab, each named for what it holds, in the 400G Step-1 layout:
-        # commands in B (formulas pointing at Test command), the pasted output in G, and a
-        # per-cage table in M and N (formulas reading G). Summary C and F read the tables of
-        # Serial Number and Temperature.
+        # NVIDIA SN5640 on SONiC, all 64 cages (cage N is etpN). The first step saves the
+        # slow show tables once in /tmp, and each cage greps its lines from there, so every
+        # command prints a fixed number of lines. FEC_PRE_BER is live, so nothing is cleared.
         #    tab              commands  paste special lines check
         Step("Test command",  "J3:J5",  None, None),                         # Saves the 3 tables
         Step("Pre-FEC BER",   "B3:B66", "G2", None,   8,    "sonic_ber"),
