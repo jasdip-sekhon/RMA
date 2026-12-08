@@ -60,16 +60,17 @@ In the `RMA` folder, double-click the file for the data rate you're testing:
 - `Run 800G.bat` (the Arista 800G switch)
 - `Run 800G SONiC.bat` (the NVIDIA SN5640 SONiC switch, all 64 cages)
 
-A window opens and shows one line per step. While a step runs, its count goes up on
-that line, so you can see it is still working. When the step ends, the line shows how
-long it took. Then you see the number of failing ports and the file it saved. Your times
-will differ from these:
+A window opens and shows every command and what the switch sends back, as a terminal
+would. A line starting `==` ends each step and says how long it took. Then you see the
+number of failing ports and the file it saved. Your output and times will differ from
+these:
 
 ```
-Step-1 (SN)               32/32  9 s
-Step-2 (Clear status)     32/32  6 s
+7060DX4-32-F#show interfaces Et1/1 phy detail | grep -i SN
 ...
-Step-6 (Line protocol)    32/32  11 s
+== Step-1 (SN): 32 commands, 9 s
+...
+== Step-6 (Line protocol): 32 commands, 11 s
 2 port(s) failed and are marked Fail in the Summary
 Saved C:\Users\<you>\Documents\RMA results\200G_20261123_164351.xlsx
 

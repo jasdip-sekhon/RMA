@@ -3,6 +3,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from tracemalloc import start
 
 import openpyxl
 
@@ -22,12 +23,16 @@ SWITCHES = {
 RESULTS_FOLDER = Path.home() / "Documents" / "RMA results"
 
 
-def _elapsed(start):
-    return str(round(time.monotonic() - start)) + " s"
+def _print_like_terminal(prompt, cmd, lines):
+    print(prompt + cmd)
+    for i in range(len(lines)):
+        print(lines[i])
 
 
-def _progress(tab, done, total):
-    return tab.ljust(24) + (str(done) + "/" + str(total)).rjust(7)
+def _step_summary(tab, count, start):
+    # "==" makes the step lines easy to find among the switch output.
+    seconds = round(time.monotonic() - start)
+    return "== " + tab + ": " + str(count) + " commands, " + str(seconds) + " s"
 
 
 def _run_steps(connection, workbook, prompt, steps):
@@ -39,15 +44,14 @@ def _run_steps(connection, workbook, prompt, steps):
 
         blocks = []
         for j in range(len(cmds)):
-            # "\r" rewrites the same line, so a slow step shows it is still moving.
-            print(_progress(step.tab, j + 1, len(cmds)), end="\r", flush=True)
             lines = ssh.run(connection, cmds[j])
+            _print_like_terminal(prompt, cmds[j], lines)
             block = excel.format_output(prompt, cmds[j], lines, step.special, j == 0,
                                         step.lines_per_port)
             blocks.append(block)
             if step.check is not None:
                 outputs.append(checks.PortOutput(step.check, j + 1, lines, step.lines_per_port))
-        print(_progress(step.tab, len(cmds), len(cmds)) + "  " + _elapsed(start))
+        print(_step_summary(step.tab, len(cmds), start))
 
         if step.special == "columns":
             excel.paste_columns(workbook[step.tab], step.paste, blocks)

@@ -357,11 +357,17 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   G and H) are blank for a cage whose `Serial Number` value is blank, and its down lanes
   in the pasted `Link Status` output are not yellow.
 - SONiC's `FEC_PRE_BER` is a live rate, so there is no clear-counters step.
-- `fec-stats` (about 5 to 6 s) and `interfaces status` (about 1.4 s) list all 514
-  interfaces, so 64 runs of each took about 8 minutes. The first step (Test command
-  J3:J4, pastes nothing) saves each once to `/tmp/rma_fec.txt` and `/tmp/rma_status.txt`,
-  and columns C and D grep each cage's lanes from those files in about 0.1 s. It also
-  means every cage's BER and link come from the same moment.
+- Every SONiC `show` command is slow on the switch, and just as slow for all 514
+  interfaces as for one: `fec-stats` about 6 s, `interfaces status` 1.4 s, `transceiver
+  eeprom` 0.6 to 0.9 s, `fec-histogram` 0.3 s. Netmiko adds only about 0.09 s. So the
+  first step (Test command J3:J5, pastes nothing) saves `fec-stats`, `interfaces status`
+  and `transceiver eeprom --dom` once to `/tmp/rma_fec.txt`, `/tmp/rma_status.txt` and
+  `/tmp/rma_eeprom.txt`, and columns C to G grep each cage's lines from those files in
+  about 0.09 s. Every cage's values then come from the same moment.
+- The saved eeprom lists every lane, and each lane repeats its module's eeprom, so a
+  cage's commands take lane 1's section with `sed -n '/^EthernetX: /,/^EthernetX+1: /p'`.
+  Its grep output was checked to equal the per-port command's, for a cage with a module
+  and for empty cages 1 and 64. `fec-histogram` is still run per cage (no saved form).
 - `SWITCHES["800G-SONIC"]` sets netmiko's `read_timeout_override` to 30 s, because
   `fec-stats` is too close to the default 10 s.
 - `ssh.run` stops on lines starting `% ` (EOS), and on SONiC's `Usage: `, `Error: ` and
@@ -372,8 +378,8 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   nothing needs scrolling right: `Pre-FEC BER`, `Link Status`, `Temperature`,
   `Serial Number`, `TX RX Power` (Excel forbids `/` in tab names) and `FEC Histogram`
   (lane 1 of each cage). The Arista templates keep their own tab names.
-  - **Test command** holds every command, one row per cage (columns C to H), plus the two
-    save-once commands in J3:J4. It is hidden, like `META RMA CMD` on 200G and 400G. The
+  - **Test command** holds every command, one row per cage (columns C to H), plus the three
+    save-once commands in J3:J5. It is hidden, like `META RMA CMD` on 200G and 400G. The
     tool still reads it, and anyone can unhide it.
   - **PORT Location** comes first, like the Arista tabs, and holds only the port grid,
     styled like 400G's (light blue `96DCF8`, centred, thin lines inside and a medium
