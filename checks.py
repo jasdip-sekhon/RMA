@@ -25,7 +25,7 @@ def limits_for(template_key, overnight):
 
 @dataclass(frozen=True)
 class PortOutput:
-    check: str                      # See _fails, or "module" for the serial number step
+    check: str                      # See _line_failures, or "module" for the serial number step
     position: int                   # The port's place in test order, 1 for the first
     lines: List[str]                # What the switch printed for that command
     lines_per_port: Optional[int]   # From the step. Only "module" uses it.
@@ -36,23 +36,23 @@ def _line_failures(check, line, limits):
     # so a port's note keeps its worst reading of each kind. An empty list means it passes.
     words = line.split()
     found = []
-    if check == "ber" or check == "sonic_ber":
+    if check == "ber":
         # Pre-FEC bit error rate   < 6.35E-12
-        # IFACE STATE FEC_CORR FEC_UNCORR FEC_SYMBOL_ERR FEC_PRE_BER ...
-        if check == "ber":
-            ber = float(words[len(words) - 1])
-        else:
-            ber = float(words[5])
+        ber = float(words[len(words) - 1])
         if ber >= limits["ber"]:
             found.append(("ber", ber, "Pre-FEC BER %.2E" % ber))
-    elif check == "link" or check == "sonic_link":
+    elif check == "sonic_ber":
+        # IFACE STATE FEC_CORR FEC_UNCORR FEC_SYMBOL_ERR FEC_PRE_BER ...
+        ber = float(words[5])
+        if ber >= limits["ber"]:
+            found.append(("ber", ber, "Pre-FEC BER %.2E" % ber))
+    elif check == "link":
         # Interface state   up   4   0:11:01 ago
+        if words[2] != "up":
+            found.append(("link", 0.0, "Link down"))
+    elif check == "sonic_link":
         # Interface Lanes Speed MTU FEC Alias Vlan Oper Admin ...
-        if check == "link":
-            state = words[2]
-        else:
-            state = words[7]
-        if state != "up":
+        if words[7] != "up":
             found.append(("link", 0.0, "Link down"))
     elif check == "connected":
         # Et2/1   notconnect   101   full   400G   400GBASE-FR4
@@ -74,22 +74,22 @@ def _line_failures(check, line, limits):
         snr = float(words[1])
         if snr <= limits["snr_db"]:
             found.append(("snr", -snr, "SNR %.2f dB" % snr))
-    elif check == "case_temp" or check == "sonic_temp":
-        # Case temperature   48.95 C,  or SONiC's  Temperature: 53.117C
-        if check == "case_temp":
-            temp = float(words[2])
-        else:
-            temp = float(line.split(":")[1].strip().rstrip("C"))
+    elif check == "case_temp":
+        # Case temperature   48.95 C
+        temp = float(words[2])
+        if temp >= limits["temp_c"]:
+            found.append(("temp", temp, "Temperature %.2f C" % temp))
+    elif check == "sonic_temp":
+        # Temperature: 53.117C
+        temp = float(line.split(":")[1].strip().rstrip("C"))
         if temp >= limits["temp_c"]:
             found.append(("temp", temp, "Temperature %.2f C" % temp))
     elif check == "fec_bins":
         # Bin5   1   1   0:00:05 ago,  Bin16+ ...,  or SONiC's  BIN5   1
         match = re.match(r"\s*bin(\d+)\S*\s+([\d,]+)", line, re.IGNORECASE)
-        if match is not None:
-            bin_number = int(match.group(1))
-            count = int(match.group(2).replace(",", ""))
-            if bin_number >= limits["fec_bin"] and count > 0:
-                found.append(("fec", float(bin_number), "FEC bin %d" % bin_number))
+        if (match is not None and int(match.group(1)) >= limits["fec_bin"]
+                and int(match.group(2).replace(",", "")) > 0):
+            found.append(("fec", float(match.group(1)), "FEC bin " + match.group(1)))
     else:
         raise ValueError("Unknown check: " + check)
     return found
@@ -149,23 +149,30 @@ def _failures(output, limits):
     return failed
 
 
-def _keep_worst(kept, label, badness, note):
-    # kept holds one [label, badness, note] per kind of failure, in the order first seen.
-    index = -1
-    for i in range(len(kept)):
-        if kept[i][0] == label:
-            index = i
-    if index == -1:
-        kept.append([label, badness, note])
-    elif badness > kept[index][1]:
-        kept[index] = [label, badness, note]
-    else:
-        pass   # The reading already kept is as bad or worse.
+def _worst_by_port(failed, empty):
+    # Each failing port's worst reading of each kind: {position: {label: (badness, note)}}.
+    # Dicts keep the order they were filled in, so the kinds stay in test order.
+    kept = {}
+    for i in range(len(failed)):
+        position, label, badness, note = failed[i]
+        if position not in empty:
+            worst = kept.setdefault(position, {})
+            if label not in worst or badness > worst[label][0]:
+                worst[label] = (badness, note)
+    return kept
+
+
+def _note_text(worst):
+    # "Pre-FEC BER 2.50E-06; Tx/Rx 3.86 dB"
+    parts = []
+    labels = list(worst)
+    for i in range(len(labels)):
+        parts.append(worst[labels[i]][1])
+    return "; ".join(parts)
 
 
 def failing_ports(outputs, limits):
-    # The failing positions in order, and a note for each, such as
-    # "Pre-FEC BER 2.50E-06; Tx/Rx 3.86 dB".
+    # The failing positions in order, and a note for each saying why.
     empty = []
     failed = []
     for i in range(len(outputs)):
@@ -177,18 +184,9 @@ def failing_ports(outputs, limits):
                 empty.append(output.position)
         else:
             failed = failed + _failures(output, limits)
-    kept = {}
-    for i in range(len(failed)):
-        position, label, badness, note = failed[i]
-        if position not in empty:
-            if position not in kept:
-                kept[position] = []
-            _keep_worst(kept[position], label, badness, note)
+    kept = _worst_by_port(failed, empty)
     positions = sorted(kept)
     notes = []
     for i in range(len(positions)):
-        parts = []
-        for j in range(len(kept[positions[i]])):
-            parts.append(kept[positions[i]][j][2])
-        notes.append("; ".join(parts))
+        notes.append(_note_text(kept[positions[i]]))
     return positions, notes

@@ -465,6 +465,16 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
 - **Fixed:** the Summary `Pass/Fail` column (D2:D33) came pre-filled with `Pass` (400G also
   had `FAIL` and an old RMA number in B2). Blanked by XML edit, because a person types the
   verdict after checking the results.
+- **Fixed:** the masters still showed their samples' results when opened directly, because
+  Excel stores each formula's last answer and shows it without recalculating. Every
+  formula's stored answer was removed (about 16,000 per Arista master, mostly the junk
+  `=#REF!` cells) and each master's `calcPr` now has `fullCalcOnLoad="1"`. 400G also had
+  the sample's port 14 coloured by hand (Summary D15 red, yellow on Step-3 M15:O15, Step-4
+  M15:P15, Step-5 D59:I62, Step-6 K15:Q15) and its RMA number in Summary B3:B33; those are
+  gone. Tests check every master for stored answers, the recalculate flag, and 400G's
+  marks. Left on purpose: yellow on the hidden PORT-X and CMD reference tabs (200G, 400G),
+  the 800G Result-1 `PORT` header and two cells on 800G's PORT Location map. A blank
+  master shows `0` in SN and BER, because those formulas point at empty paste cells.
 - **Yellow highlights are conditional formatting in the masters**, added by XML edit
   (one yellow `dxf` in `styles.xml`). The code never colours cells. `checks.py` makes the
   Pass/Fail verdict with the same limits, and a test fails if the two disagree.
@@ -474,27 +484,39 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   - Link status not up. Summary H (200G `Interface state up`, 400G `connected`), and
     Result-1 F per lane on 800G.
   - 200G line protocol not `line protocol is up`. Summary I.
+  - The 200G, 400G and Arista 800G Summaries show the value picked out of the step tab's
+    line, not the whole line, so it fits its column and its yellow covers it: BER
+    `2.50E-06` (the last word), 200G link `up`/`down` (word 3), 200G protocol the text
+    after `line protocol is` (`up (connected)`), 400G link `connected`/`notconnect`
+    (word 2), and case temperature `48.95` (word 3). Their yellow rules judge that value.
+    An empty port's placeholder `" "` gives a blank.
   - Tx and Rx 2 dB or more apart (exactly 2 fails), or temperature 70 C or more. The
     DOM tab's lane rows on 200G and 400G, across D:J so the whole line is yellow. The
     formula reads `$D5`. It stops at J because a `PORT #` side table starts in column K.
   - The same rules on each step tab's one-line-per-port column: Step-3 and Step-4
     column O (200G, 400G) and 200G Step-6 column P.
-  - 800G SNR of 20 dB or less, per lane: Result-1 K2:K289, on lines starting `SNR`.
+  - 800G SNR of 20 dB or less, per lane: Result-1 K2:O289, on lines starting `SNR`.
   - Case temperature 70 C or more, on lines containing `Case temperature`: 400G Step-6
     P (its header says `Line Protocol`, but it holds the case temperature) and Summary
-    I, 800G Result-2 B and Summary F, and SONiC `Temperature` G and N and Summary I.
+    I, 800G Result-2 B:F and Summary F, and SONiC `Temperature` G and N and Summary I.
+  - A pasted line spills across the empty columns to its right, so each rule on pasted
+    output covers those columns too and reads the line from its first column (`$B2`,
+    `$D5`), so the whole line turns yellow: 800G Result-1 B:E (BER), F:J (link), K:O
+    (SNR), Result-2 and Result-4 B:F, and 400G Step-7 D:J. On 800G Result-5 each cell
+    reads its 5-column group's first column, `INDEX($A5:$FE5,1,COLUMN()-MOD(COLUMN()-2,5))`.
+    SONiC's G column is wide enough for its lines, so its rules stay on G.
   - Each rule reads the number or word out of the pasted line, so it goes blank, not
     yellow, for echo lines, headers and empty ports. `tests/test_templates.py` checks
     the rules are present. Excel's colouring was checked by hand on real and sample
     output.
   - FEC histogram bin 5 or higher with a count above 0, on the bin's own line: 800G
     Result-5 B5:FE400 (every column group, with room for a hand paste lower down) and
-    SONiC `FEC Histogram` G. On 400G, bin 8 or higher: Step-7 D2:D700. Both use the same formula text, which reads the bin number
+    SONiC `FEC Histogram` G. On 400G, bin 8 or higher: Step-7 D2:J700. Both use the same formula text, which reads the bin number
     after `Bin` (case doesn't matter in Excel) and the count, its second word.
   - A typed `Fail` in Summary D2:D33 turns **red** (a second, red `dxf`), matching how
     people mark failures by hand. The comparison ignores case and spaces. `Pass` stays
     plain.
-  - 800G Tx and Rx 2 dB or more apart: Result-4 B2:B600. A TX line is compared with the
+  - 800G Tx and Rx 2 dB or more apart: Result-4 B2:F600. A TX line is compared with the
     RX line below it, and an RX line with the TX line above it, so both lines of a bad
     lane are yellow.
 - 800G `Test command` col H alternates `grep -i Interface` / `grep -i  Interface` (one or
@@ -530,8 +552,8 @@ test can fail before trusting it.
 pasted from a real switch is split back into (command → output lines) at the echo lines,
 replayed through `_run_steps` into the blank master by a fake switch, and every Summary
 cell is followed through its formulas to the cell it finally reads, which must equal the
-sample. Summary formulas only copy cells, so equal inputs mean an equal Summary; no Excel
-recalculation is needed.
+sample. Each Summary formula only reads its source cell (copying it, or picking a word out
+of it), so equal source cells mean an equal Summary, and no Excel recalculation is needed.
 
 - 400G: `tests/data/400G_sample.xlsx`, Summary C, F, G, H, I → **0 mismatches of 160**.
 - 800G: `tests/data/800G_sample.xlsx` (Result-2, Result-3), Summary C, F, G → **0 of 96**.

@@ -1,4 +1,5 @@
 import re
+import zipfile
 
 import openpyxl
 
@@ -38,15 +39,15 @@ HIGHLIGHTS = [
     ("400G", "Summary", "G2:G33"),
     ("400G", "Summary", "H2:H33"),        # Not "connected" in "sho int sta"
     ("400G", "Step-5", "D5:J300"),
-    ("800G", "Result-1", "B2:B289"),      # Per lane, as 800G's Summary has no BER column
-    ("800G", "Result-1", "F2:F289"),
-    ("800G", "Result-1", "K2:K289"),      # SNR of 20 dB or less, per lane
-    ("800G", "Result-4", "B2:B600"),      # Tx and Rx 2 dB or more apart, per lane
+    ("800G", "Result-1", "B2:E289"),      # Per lane, as 800G's Summary has no BER column
+    ("800G", "Result-1", "F2:J289"),
+    ("800G", "Result-1", "K2:O289"),      # SNR of 20 dB or less, per lane
+    ("800G", "Result-4", "B2:F600"),      # Tx and Rx 2 dB or more apart, per lane
     ("800G", "Result-5", "B5:FE400"),     # FEC bin 5 and up, in every column group
-    ("400G", "Step-7 ", "D2:D700"),       # FEC bin 8 and up
+    ("400G", "Step-7 ", "D2:J700"),       # FEC bin 8 and up, across the pasted line
     ("400G", "Step-6", "P2:P33"),         # Case temperature of 70 C or more
     ("400G", "Summary", "I2:I33"),
-    ("800G", "Result-2", "B2:B66"),
+    ("800G", "Result-2", "B2:F66"),
     ("800G", "Summary", "F2:F33"),
     ("800G-SONIC", "Pre-FEC BER", "G2:G577"),   # Pasted output, 64 cages x 9 rows
     ("800G-SONIC", "Link Status", "G2:G577"),
@@ -200,3 +201,90 @@ def test_every_summary_has_pass_fail_and_note_where_the_tool_writes():
         summary = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])[templates.PASS_FAIL_TAB]
         assert summary["D1"].value == "Pass/Fail", key
         assert summary["E1"].value == "Note", key
+
+
+# Pasted lines spill across the empty columns to their right, so each of these rules
+# covers them all and reads the line from its first column, as the DOM rules do.
+SPILL_RULES = [("400G", "Step-7 ", "D2:J700", "$D2"), ("800G", "Result-1", "B2:E289", "$B2"),
+               ("800G", "Result-1", "F2:J289", "$F2"), ("800G", "Result-1", "K2:O289", "$K2"),
+               ("800G", "Result-2", "B2:F66", "$B2"), ("800G", "Result-4", "B2:F600", "$B2")]
+
+
+def _formula_for(key, tab, cells):
+    worksheet = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])[tab]
+    formula = None
+    for cf in worksheet.conditional_formatting:
+        if str(cf.sqref) == cells:
+            formula = cf.rules[0].formula[0]
+    return formula
+
+
+def test_highlights_on_pasted_lines_colour_the_whole_line():
+    for i in range(len(SPILL_RULES)):
+        key, tab, cells, anchor = SPILL_RULES[i]
+        assert anchor in _formula_for(key, tab, cells), (key, tab, cells)
+
+
+def test_800g_histogram_highlight_colours_the_whole_column_group():
+    # Each port's histogram fills a group of 5 columns, so every cell reads the line from
+    # its group's first column.
+    assert "MOD(COLUMN()" in _formula_for("800G", "Result-5", "B5:FE400")
+
+
+# Summary cells that pick the value out of a step tab's pasted line, so it fits the column.
+SUMMARY_VALUES = [
+    ("200G", "G2", "'Step-4 (Pre-FEC BER)'!O2"), ("200G", "G33", "'Step-4 (Pre-FEC BER)'!O33"),
+    ("200G", "H2", "'Step-3 (Link Status)'!O2"), ("200G", "I2", "'Step-6 (Line protocol)'!P2"),
+    ("400G", "G2", "'Step-4 '!O2"), ("400G", "H2", "'Step-3'!O2"), ("400G", "I33", "'Step-6'!P33"),
+    ("800G", "F2", "'Result-2'!$B$3"), ("800G", "F33", "'Result-2'!$B$65"),
+]
+
+
+def test_summaries_show_the_value_not_the_whole_pasted_line():
+    for i in range(len(SUMMARY_VALUES)):
+        key, cell, source = SUMMARY_VALUES[i]
+        formula = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])["Summary"][cell].value
+        assert source in formula, (key, cell)
+        assert formula != "=" + source, (key, cell)   # Not a plain copy of the line
+
+
+def test_summary_highlights_judge_the_clean_value():
+    assert 'H2<>"up"' in _formula_for("200G", "Summary", "H2:H33")
+    assert 'LEFT(I2,2)<>"up"' in _formula_for("200G", "Summary", "I2:I33")
+    assert 'H2<>"connected"' in _formula_for("400G", "Summary", "H2:H33")
+    assert "VALUE(I2)>=70" in _formula_for("400G", "Summary", "I2:I33")
+    assert "VALUE(F2)>=70" in _formula_for("800G", "Summary", "F2:F33")
+
+
+# ---------- the masters are blank: nothing left over from the filled-in samples ----------
+
+def test_masters_hold_no_old_formula_answers():
+    # Excel stores each formula's last answer and may show it on open without recalculating,
+    # so an old answer would look like a real result in a blank master.
+    for key in templates.TEMPLATE_FILES:
+        workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
+        cached = openpyxl.load_workbook(templates.TEMPLATE_FILES[key], data_only=True)
+        for worksheet in workbook.worksheets:
+            for row in worksheet.iter_rows(max_row=700, max_col=30):
+                for cell in row:
+                    if isinstance(cell.value, str) and cell.value.startswith("="):
+                        answer = cached[worksheet.title][cell.coordinate].value
+                        assert answer is None, (key, worksheet.title, cell.coordinate, answer)
+
+
+def test_masters_recalculate_when_opened():
+    for key in templates.TEMPLATE_FILES:
+        workbook_xml = zipfile.ZipFile(templates.TEMPLATE_FILES[key]).read("xl/workbook.xml")
+        assert b'fullCalcOnLoad="1"' in workbook_xml, key
+
+
+def test_400g_master_has_no_marks_left_from_its_sample():
+    workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["400G"])
+    for row in range(2, 34):
+        assert workbook["Summary"]["B" + str(row)].value is None, row
+    for tab in ("Summary", "Step-3", "Step-4 ", "Step-5", "Step-6"):
+        for row in workbook[tab].iter_rows(max_row=700, max_col=30):
+            for cell in row:
+                hand_coloured = (cell.fill.fill_type == "solid"
+                                 and cell.fill.fgColor.rgb in ("FFFF0000", "FFFFFF00"))
+                assert not hand_coloured, (tab, cell.coordinate)
