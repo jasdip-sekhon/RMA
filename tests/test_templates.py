@@ -288,3 +288,30 @@ def test_400g_master_has_no_marks_left_from_its_sample():
                 hand_coloured = (cell.fill.fill_type == "solid"
                                  and cell.fill.fgColor.rgb in ("FFFF0000", "FFFFFF00"))
                 assert not hand_coloured, (tab, cell.coordinate)
+
+
+def _result_tabs(workbook):
+    # The Summary and the tabs the tool pastes into or reads from.
+    tabs = []
+    for i in range(len(workbook.sheetnames)):
+        name = workbook.sheetnames[i]
+        if name == "Summary" or name.startswith("Step-") or name.startswith("Result-"):
+            tabs.append(name)
+    return tabs
+
+
+def test_arista_masters_hide_the_zeros_of_formulas_pointing_at_empty_cells():
+    # Everything real on these tabs is text from the switch, so a number 0 can only come
+    # from a formula reading an empty paste cell. SONiC is left alone: a real BER there
+    # can be 0.
+    for key in ("200G", "400G", "800G"):
+        workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
+        tabs = _result_tabs(workbook)
+        for i in range(len(tabs)):
+            assert workbook[tabs[i]].sheet_view.showZeros is False, (key, tabs[i])
+
+
+def test_summary_ber_is_blank_not_0_for_an_empty_port():
+    for key, source in (("200G", "'Step-4 (Pre-FEC BER)'!O2"), ("400G", "'Step-4 '!O2")):
+        formula = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])["Summary"]["G2"].value
+        assert formula.startswith('=IF(ISNUMBER(' + source + '),"",'), key

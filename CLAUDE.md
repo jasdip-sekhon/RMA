@@ -473,8 +473,13 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   M15:P15, Step-5 D59:I62, Step-6 K15:Q15) and its RMA number in Summary B3:B33; those are
   gone. Tests check every master for stored answers, the recalculate flag, and 400G's
   marks. Left on purpose: yellow on the hidden PORT-X and CMD reference tabs (200G, 400G),
-  the 800G Result-1 `PORT` header and two cells on 800G's PORT Location map. A blank
-  master shows `0` in SN and BER, because those formulas point at empty paste cells.
+  the 800G Result-1 `PORT` header and two cells on 800G's PORT Location map.
+- **Fixed:** a blank Arista master showed `0` wherever a formula read an empty paste cell
+  (Excel treats an empty cell as the number 0). The Summary and every Step/Result tab now
+  have `showZeros="0"`. That is safe there because everything real on those tabs is text
+  from the switch. The 200G and 400G Summary BER formulas start `IF(ISNUMBER(source),"",`
+  so the 0 doesn't become the text "0". SONiC keeps zeros shown, as a real BER there can
+  be 0.
 - **Yellow highlights are conditional formatting in the masters**, added by XML edit
   (one yellow `dxf` in `styles.xml`). The code never colours cells. `checks.py` makes the
   Pass/Fail verdict with the same limits, and a test fails if the two disagree.
