@@ -34,7 +34,8 @@ class PortOutput:
 def _line_failures(check, line, limits):
     # What fails on one line, as (label, badness, note) tuples. A higher badness is worse,
     # so a port's note keeps its worst reading of each kind. An empty list means it passes.
-    words = line.split()
+    # EOS adds "*" to a reading taken after the link lost lock, such as "1.20E-04*".
+    words = line.replace("*", "").split()
     found = []
     if check == "ber":
         # Pre-FEC bit error rate   < 6.35E-12

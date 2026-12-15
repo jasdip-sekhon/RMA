@@ -38,6 +38,12 @@ def test_ber_below_the_switch_floor_passes():
     assert _fails("ber", "  Pre-FEC bit error rate      < 6.35E-12") is False
 
 
+def test_ber_with_the_loss_of_lock_star_is_judged_by_its_number():
+    # EOS adds "*" to a reading taken after the link lost lock, as seen on the 800G switch.
+    assert _fails("ber", "  Pre-FEC bit error rate      1.20E-04*") is True
+    assert _fails("ber", "  Pre-FEC bit error rate      9.99E-07*") is False
+
+
 def test_ber_line_with_no_number_stops_the_run():
     with pytest.raises(ValueError):
         _fails("ber", "  Pre-FEC bit error rate      n/a")

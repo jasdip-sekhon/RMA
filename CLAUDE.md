@@ -335,7 +335,10 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   `fec_bin` and `snr_db`. A limit the rate measures but has no spec for yet is `None`,
   and one it doesn't measure is left out. A test fails if any step's check would use
   either. Each master's yellow rules must use its own row's numbers.
-  - `"ber"`: last word of the line `>= ber` (1E-06).
+  - `"ber"`: last word of the line `>= ber` (1E-06). EOS adds `*` to a reading taken
+    after the link lost lock (`1.20E-04*`, seen on the 800G switch), so `checks.py` and
+    the BER yellow rules (200G and 400G Summary G and Step-4 O, 800G Result-1 B) drop it
+    before reading the number.
   - `"link"`: the third word of `Interface state ...` isn't `up`.
   - `"protocol"`: a line says `line protocol is` but not `line protocol is up`. Other
     `sho int` lines pass.

@@ -165,6 +165,14 @@ def test_yellow_highlights_use_the_same_limits_as_checks():
         assert checks.LIMITS[key][name] in _rule_numbers(key, tab), (key, tab, name)
 
 
+def test_eos_ber_highlights_ignore_the_loss_of_lock_star():
+    # EOS writes "1.20E-04*" after the link lost lock. Without removing the "*", VALUE fails
+    # and the worst ports would stay white.
+    for key, tab in (("200G", "Summary"), ("200G", "Step-4 (Pre-FEC BER)"), ("400G", "Summary"),
+                     ("400G", "Step-4 "), ("800G", "Result-1")):
+        assert '"*","")' in _rule_formulas(key, tab), (key, tab)
+
+
 def test_power_rules_fail_at_exactly_the_limit():
     # "Less than 2 dB" passes, so exactly 2 is yellow: the rule says ">=", not ">".
     for key, tab in (("200G", "Step-5 (DOM)"), ("400G", "Step-5"), ("800G-SONIC", "TX RX Power"),
