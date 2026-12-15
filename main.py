@@ -27,41 +27,44 @@ def _print_like_terminal(prompt, cmd, lines):
         print(lines[i])
 
 
-def _step_summary(tab, count, start):
+def _step_timing(tab, count, start):
     # "==" makes the step lines easy to find among the switch output.
     seconds = round(time.monotonic() - start)
     return "== " + tab + ": " + str(count) + " commands, " + str(seconds) + " s"
 
 
 def _run_steps(connection, workbook, prompt, steps):
-    outputs = []
+    port_outputs = []
     for i in range(len(steps)):
         step = steps[i]
         start = time.monotonic()
-        cmds = excel.get_cmds_from_excel(workbook, step.tab, step.commands)
+        cmds = excel.read_commands(workbook, step.tab, step.command_cells)
 
         blocks = []
         for j in range(len(cmds)):
-            lines = ssh.run(connection, cmds[j])
-            _print_like_terminal(prompt, cmds[j], lines)
-            block = excel.format_output(prompt, cmds[j], lines, step.special, j == 0,
+            cmd = cmds[j]
+            first_port = j == 0
+            lines = ssh.run(connection, cmd)
+            _print_like_terminal(prompt, cmd, lines)
+            block = excel.format_output(prompt, cmd, lines, step.layout, first_port,
                                         step.lines_per_port)
             blocks.append(block)
             if step.check is not None:
-                outputs.append(checks.PortOutput(step.check, j + 1, lines, step.lines_per_port))
-        print(_step_summary(step.tab, len(cmds), start))
+                port_outputs.append(checks.PortOutput(step.check, j + 1, lines,
+                                                      step.lines_per_port))
+        print(_step_timing(step.tab, len(cmds), start))
 
-        if step.special == "columns":
-            excel.paste_columns(workbook[step.tab], step.paste, blocks)
-        elif step.paste is not None:
-            excel.paste(workbook[step.tab], step.paste, blocks)
+        if step.layout == "columns":
+            excel.paste_columns(workbook[step.tab], step.paste_cell, blocks)
+        elif step.paste_cell is not None:
+            excel.paste(workbook[step.tab], step.paste_cell, blocks)
         else:
             pass   # The step only runs its commands, such as clearing counters.
-    return outputs
+    return port_outputs
 
 
-def _mark_fails(workbook, outputs, limits):
-    positions, notes = checks.failing_ports(outputs, limits)
+def _mark_failing_ports(workbook, port_outputs, limits):
+    positions, notes = checks.failing_ports(port_outputs, limits)
     excel.mark_fails(workbook[templates.PASS_FAIL_TAB], templates.PASS_FAIL_CELL,
                      templates.NOTE_CELL, positions, notes)
     print(str(len(positions)) + " port(s) failed and are marked Fail in the Summary")
@@ -81,10 +84,10 @@ def _run_on_switch(template_key, workbook):
     connection = ssh.create_connection(SWITCHES[template_key])
     try:
         prompt = ssh.get_prompt(connection)
-        outputs = _run_steps(connection, workbook, prompt, templates.TEMPLATES[template_key])
+        port_outputs = _run_steps(connection, workbook, prompt, templates.STEPS[template_key])
     finally:
         ssh.close(connection)
-    return outputs
+    return port_outputs
 
 
 def _save_copy(template_key, overnight, workbook):
@@ -93,19 +96,19 @@ def _save_copy(template_key, overnight, workbook):
     if overnight:
         name = name + "-overnight"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out = RESULTS_FOLDER / (name + "_" + timestamp + ".xlsx")
-    workbook.save(out)
-    print("Saved", out)
-    return out
+    result_file = RESULTS_FOLDER / (name + "_" + timestamp + ".xlsx")
+    workbook.save(result_file)
+    print("Saved", result_file)
+    return result_file
 
 
 def main():
     template_key, overnight = _parse_args()
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[template_key])
-    outputs = _run_on_switch(template_key, workbook)
-    _mark_fails(workbook, outputs, checks.limits_for(template_key, overnight))
-    out = _save_copy(template_key, overnight, workbook)
-    os.startfile(out)
+    port_outputs = _run_on_switch(template_key, workbook)
+    _mark_failing_ports(workbook, port_outputs, checks.limits_for(template_key, overnight))
+    result_file = _save_copy(template_key, overnight, workbook)
+    os.startfile(result_file)
 
 
 if __name__ == "__main__":

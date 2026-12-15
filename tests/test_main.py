@@ -112,12 +112,18 @@ def test_run_on_switch_closes_connection_when_a_step_fails(monkeypatch):
 def test_save_copy_writes_key_and_timestamp_name_in_results_folder(monkeypatch, tmp_path):
     results = tmp_path / "RMA results"
     monkeypatch.setattr(main, "RESULTS_FOLDER", results)
-    out = main._save_copy("200G", False, openpyxl.Workbook())
+    result_file = main._save_copy("200G", False, openpyxl.Workbook())
     saved = []
     for path in results.glob("*.xlsx"):
         saved.append(path)
-    assert saved == [out]
-    assert re.fullmatch(r"200G_\d{8}_\d{6}\.xlsx", out.name)
+    assert saved == [result_file]
+    assert re.fullmatch(r"200G_\d{8}_\d{6}\.xlsx", result_file.name)
+
+
+def test_save_copy_names_an_overnight_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "RESULTS_FOLDER", tmp_path)
+    result_file = main._save_copy("800G", True, openpyxl.Workbook())
+    assert re.fullmatch(r"800G-overnight_\d{8}_\d{6}\.xlsx", result_file.name)
 
 
 # ---------- main ----------
@@ -131,10 +137,3 @@ def test_main_opens_the_saved_copy(monkeypatch, tmp_path):
     main.main()
     assert len(opened) == 1
     assert opened[0].parent == tmp_path
-
-
-
-def test_save_copy_names_an_overnight_run(monkeypatch, tmp_path):
-    monkeypatch.setattr(main, "RESULTS_FOLDER", tmp_path)
-    out = main._save_copy("800G", True, openpyxl.Workbook())
-    assert re.fullmatch(r"800G-overnight_\d{8}_\d{6}\.xlsx", out.name)

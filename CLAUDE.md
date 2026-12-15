@@ -76,28 +76,28 @@ create_connection(SWITCHES[key])     one session for the whole run
 get_prompt(connection)               e.g. "7060DX4-32-F#"
         │
         ▼
-_run_steps: for each step (a Step dataclass) in TEMPLATES[key]:       in run order
-    cmds = get_cmds_from_excel(wb, step.tab, step.commands)    commands may name a tab
+_run_steps: for each step (a Step dataclass) in STEPS[key]:       in run order
+    cmds = read_commands(wb, step.tab, step.command_cells)    commands may name a tab
     for j in range(len(cmds)):
         lines = run(connection, cmds[j])      timeout → RuntimeError naming the command
-        blocks.append(format_output(prompt, cmds[j], lines, step.special, j == 0,
+        blocks.append(format_output(prompt, cmds[j], lines, step.layout, j == 0,
                                     step.lines_per_port))
-        if step.check: outputs.append(PortOutput(step.check, j + 1, lines, ...))
-    paste None        → nothing pasted (run only)
-    special "columns" → paste_columns(wb[step.tab], step.paste, blocks)
-    otherwise         → paste(wb[step.tab], step.paste, blocks)   blocks stacked down one column
+        if step.check: port_outputs.append(PortOutput(step.check, j + 1, lines, ...))
+    paste_cell None   → nothing pasted (run only)
+    layout "columns"  → paste_columns(wb[step.tab], step.paste_cell, blocks)
+    otherwise         → paste(wb[step.tab], step.paste_cell, blocks)   blocks stacked down one column
         │
         ▼
 ssh.close(connection)                in finally
         │
         ▼
-_mark_fails(workbook, outputs, limits_for(key, overnight)) → failing_positions → mark_fails
+_mark_failing_ports(workbook, port_outputs, limits_for(key, overnight))  → failing_ports → mark_fails
         │
         ▼
 save RESULTS_FOLDER/<key>_<YYYYmmdd_HHMMSS>.xlsx
         │
         ▼
-os.startfile(out)                    opens it in Excel, which must save it once
+os.startfile(result_file)            opens it in Excel, which must save it once
 ```
 
 ### File boundaries
@@ -105,7 +105,7 @@ os.startfile(out)                    opens it in Excel, which must save it once
 | File             | Knows about                                                                | Must never touch                                               |
 | ---------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `main.py`      | CLI args, `SWITCHES`, run order, opening and saving the workbook         | netmiko directly, cell positions or paste formatting           |
-| `templates.py` | each template's file (`TEMPLATE_FILES`) and step table (`TEMPLATES`)       | openpyxl, SSH, the disk; it is plain data only                 |
+| `templates.py` | each template's file (`TEMPLATE_FILES`) and step table (`STEPS`)       | openpyxl, SSH, the disk; it is plain data only                 |
 | `excel.py`     | openpyxl workbook/worksheet objects: reading commands, formatting, pasting | SSH, the disk (never opens or saves files), choosing a template |
 | `ssh.py`       | netmiko: connecting, enable, getting the prompt, running one command, closing | Excel, templates, the disk, retries                         |
 | `checks.py`    | the pass/fail specs, and which ports fail them, from the raw output lines  | openpyxl, SSH, the disk, cell positions                        |
@@ -157,17 +157,25 @@ file never has to be chased backwards into another.
   behaviour. The one kind of class allowed is a data-only `@dataclass(frozen=True)` with
   no methods, like a C++ struct. Fixed facts (steps, switches, template files) live in
   tables, not in `if template == ...` branches. A step row is a `Step` dataclass, read as
-  `step.tab`, `step.paste`, etc. Write optional types as `Optional[str]`, as the code
+  `step.tab`, `step.paste_cell`, etc. Write optional types as `Optional[str]`, as the code
   already does. *(table-driven methods / data-driven design; Unix Rule of Representation)*
 - **Each file imports what it uses itself.** Python imports are not inherited; never
   reach through another module (`excel.openpyxl`). Drop imports nothing uses.
   *(Include What You Use)*
 - **Follow PEP 8 naming and layout.** `snake_case` functions and variables, `UPPER_CASE`
-  module-level constants (`SWITCHES`, `TEMPLATES`), leading `_` for helpers used only in
+  module-level constants (`SWITCHES`, `STEPS`), leading `_` for helpers used only in
   their own file, 4-space indents, two blank lines between top-level functions.
   *(PEP 8)*
+- **Name a function for what it does or what it returns.** A function that does something
+  gets a strong verb and its object (`_save_copy`, `paste_columns`). A function that only
+  returns a value is named after the value (`failing_ports`, `_note_text`), like `len()`.
+  Avoid vague verbs such as `handle`, `process`, `do` or `manage`. Use each verb in one
+  sense (`read` is the workbook, `run` is the switch). Don't repeat the module's name:
+  `excel.read_commands`, not `excel.read_commands_from_excel`. Name data for what it
+  holds, not where it came from (`command_cells`, not `commands`, for `"B3:B34"`).
+  *(McConnell, Code Complete §7.3; Martin, Clean Code ch. 2)*
 - **Lines are at most 99 characters**, the longer limit PEP 8 allows when a team agrees
-  on it. The exceptions are the rows of the `SWITCHES` and `TEMPLATES` tables, which keep
+  on it. The exceptions are the rows of the `SWITCHES` and `STEPS` tables, which keep
   one entry per line so their columns line up. *(PEP 8, Maximum Line Length)*
 - **Comments explain why, not what.** See *Writing* below.
 
@@ -177,7 +185,7 @@ file never has to be chased backwards into another.
 - **Every loop is bounded:** it runs over a fixed list or range, or a `while` whose index
   only grows toward a fixed limit. *(MISRA Dir 4.1 intent)*
 - **Every variable is set before it is used,** on every path. *(MISRA 9.1)*
-- **Explicit comparisons:** `if x is not None`, `if special == "header"`, `while i < n`;
+- **Explicit comparisons:** `if x is not None`, `if layout == "header"`, `while i < n`;
   don't rely on truthiness of strings, lists, or numbers. *(MISRA 10.x / 14.4 intent)*
 - **One statement per line; no side effects inside conditions.** *(MISRA 13.x)*
 - **Single point of exit:** one `return`, at the end of the function. Set a result
@@ -211,12 +219,12 @@ file never has to be chased backwards into another.
   an argument (`_run_steps(connection, ...)`) so tests can pass a fake. *(dependency
   injection; test doubles / fakes)*
 - **Design patterns in use** (keep to these; don't add new ones without asking):
-  table-driven design (`TEMPLATES`, `TEMPLATE_FILES`, `SWITCHES`, `LIMITS`), adapter/wrapper
+  table-driven design (`STEPS`, `TEMPLATE_FILES`, `SWITCHES`, `LIMITS`), adapter/wrapper
   (`ssh.py` around Netmiko), dependency injection (`_run_steps(connection, ...)`), a
   pipeline (read commands → run → format → paste), and `main()` as an outline.
 - **Each fact lives in one place.** The data-rate keys (`200G`, `400G`, `800G`,
   `800G-SONIC`) appear in four tables: `SWITCHES` in `main.py`, `TEMPLATE_FILES` and
-  `TEMPLATES` in `templates.py`, and `LIMITS` in `checks.py`. Adding or renaming a rate
+  `STEPS` in `templates.py`, and `LIMITS` in `checks.py`. Adding or renaming a rate
   means updating all four (a test checks `LIMITS` has a row for every template). Don't copy a fact
   (a cell, a range, a host) into a second place. *(single source of truth; DRY)*
 - **Pin dependency versions** in `requirements.txt` to the major versions known to work
@@ -293,7 +301,7 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
 - `"columns"` (800G Result-5): one port per column group, 5 columns apart, each starting at
   row 5 (B5, G5, L5 … FA5) with echo + histogram. Rows 2–4 of each group (SN formula,
   `PORT-n` label, command text) are never written.
-- 800G reads every command from `Test command` (`commands` like `"Test command!D3:D34"`);
+- 800G reads every command from `Test command` (`command_cells` like `"Test command!D3:D34"`);
   each `EtN/1-$` command covers 8 lanes. Lines per port: Result-1 8 (matches its `CH-1..8`
   labels), Result-2 1 (Summary F reads B3, B5 … B65), Result-3 **2** (`grep -i SN` also
   matches the `Lane SNR(dB)` line; Result-5 row 2 reads B3, B6 … B96 for the Summary's SN),
@@ -422,7 +430,7 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
     to look at:
     - B: the command per cage, bold italic under an orange header. These are formulas
       pointing at Test command, like 200G/400G's step tabs and their hidden
-      `META RMA CMD` tab, so a command lives in one place. `get_cmds_from_excel`
+      `META RMA CMD` tab, so a command lives in one place. `read_commands`
       follows them.
     - G: the pasted output, exactly as a person would paste it (green `Result` header).
     - M and N: a bordered per-cage table, `PORT #` (pink) and one value per cage pulled
@@ -541,12 +549,12 @@ no classes; one behaviour per test, named after it; fakes are plain functions in
 several files go in `tests/fakes.py`, which test files import by name (`from fakes import
 ...`). No `conftest.py`, so every helper a test uses is visible in its imports.
 Tests may import netmiko (to fake its errors); app code still may not, outside `ssh.py`.
-Add a `_run_steps` test for each new row in `TEMPLATES`. Run `pytest` after every change.
+Add a `_run_steps` test for each new row in `STEPS`. Run `pytest` after every change.
 
 **Test first (TDD: red → green → refactor).** For any new behaviour or template row:
 1. **Red:** write the test first (e.g. the cells a new step's formulas read, found by
    inspecting the tab) and run it; it must fail for the expected reason.
-2. **Green:** write the smallest change that makes it pass (e.g. add the `TEMPLATES` row).
+2. **Green:** write the smallest change that makes it pass (e.g. add the `STEPS` row).
 3. **Refactor:** tidy the code with all tests still passing.
 
 Every function with behaviour of its own has a test, including error paths (e.g. enable

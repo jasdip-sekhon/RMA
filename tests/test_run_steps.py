@@ -119,7 +119,7 @@ def _run_all_steps(key):
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
     sent = []
     connection = _fake_recording_switch(sent, FAKE_REPLIES[key])
-    main._run_steps(connection, workbook, PROMPT, templates.TEMPLATES[key])
+    main._run_steps(connection, workbook, PROMPT, templates.STEPS[key])
     return workbook, sent
 
 
@@ -185,7 +185,7 @@ def test_run_steps_200g_empty_port_keeps_later_ports_aligned():
     # Port 5 has no module. Its SN cell, G11, is blank and ports 6 to 32 stay in place.
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["200G"])
     connection = fake_connection(_fake_reply_port5_empty)
-    main._run_steps(connection, workbook, PROMPT, templates.TEMPLATES["200G"])
+    main._run_steps(connection, workbook, PROMPT, templates.STEPS["200G"])
     for tab in ("Step-1 (SN)", "Step-3 (Link Status)", "Step-4 (Pre-FEC BER)"):
         worksheet = workbook[tab]
         assert worksheet["G11"].value == " "
@@ -198,7 +198,7 @@ def test_run_steps_200g_extra_output_line_stops_the_run():
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["200G"])
     connection = fake_connection(_fake_reply_port7_extra_sn_line)
     with pytest.raises(ValueError, match="Et7/1"):
-        main._run_steps(connection, workbook, PROMPT, templates.TEMPLATES["200G"])
+        main._run_steps(connection, workbook, PROMPT, templates.STEPS["200G"])
 
 
 def test_run_steps_200g_step2_clears_all_32_ports_and_pastes_nothing():
@@ -349,7 +349,7 @@ def test_run_steps_400g_empty_port_keeps_later_ports_aligned():
     # Port 5 has no module. Its SN, BER and case temperature are blank. Later ports stay put.
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["400G"])
     connection = fake_connection(_fake_reply_port5_empty)
-    main._run_steps(connection, workbook, PROMPT, templates.TEMPLATES["400G"])
+    main._run_steps(connection, workbook, PROMPT, templates.STEPS["400G"])
     for tab, col in (("Step-1", "G"), ("Step-4 ", "G"), ("Step-6", "D")):
         worksheet = workbook[tab]
         assert worksheet[col + "11"].value == " "
@@ -439,7 +439,7 @@ def test_run_steps_800g_empty_port_keeps_later_ports_aligned():
     # port stays where the formulas and labels expect it.
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["800G"])
     connection = fake_connection(_fake_800g_reply_port5_no_module)
-    main._run_steps(connection, workbook, PROMPT, templates.TEMPLATES["800G"])
+    main._run_steps(connection, workbook, PROMPT, templates.STEPS["800G"])
     result3 = workbook["Result-3"]
     assert result3["B9"].value == " "
     assert result3["B10"].value == " "
@@ -450,7 +450,7 @@ def test_run_steps_800g_empty_port_keeps_later_ports_aligned():
     assert result1["B30"].value == _ber_lane(6, 1)
 
 
-# ---------- Pass/Fail: _run_steps collects each port's output, _mark_fails judges it ----------
+# ---------- Pass/Fail: _run_steps collects port output, _mark_failing_ports judges it ----------
 
 def _fail_rows(workbook):
     rows = []
@@ -462,8 +462,9 @@ def _fail_rows(workbook):
 
 def _run_and_judge(key, reply):
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
-    outputs = main._run_steps(fake_connection(reply), workbook, PROMPT, templates.TEMPLATES[key])
-    main._mark_fails(workbook, outputs, checks.LIMITS[key])
+    steps = templates.STEPS[key]
+    port_outputs = main._run_steps(fake_connection(reply), workbook, PROMPT, steps)
+    main._mark_failing_ports(workbook, port_outputs, checks.LIMITS[key])
     return workbook
 
 

@@ -2,7 +2,7 @@
 COLUMN_GROUP_WIDTH = 5
 
 
-def _get_cell_text(workbook, value):
+def _command_text(workbook, value):
     # Some command cells are formulas that point at another tab, such as 400G's hidden
     # META RMA CMD tab. The command is in the cell they point at.
     if value.startswith("="):
@@ -12,14 +12,14 @@ def _get_cell_text(workbook, value):
     return value.strip()
 
 
-def get_cmds_from_excel(workbook, tab, cell_range):
+def read_commands(workbook, tab, cell_range):
     if "!" in cell_range:
         # 800G keeps all its commands in the Test command tab.
         tab, cell_range = cell_range.split("!")
     cmds = []
     rows = workbook[tab][cell_range]
     for i in range(len(rows)):
-        cmds.append(_get_cell_text(workbook, rows[i][0].value))
+        cmds.append(_command_text(workbook, rows[i][0].value))
     return cmds
 
 
@@ -33,7 +33,7 @@ def _trim_to_header(lines, command):
     return lines[i:]
 
 
-def _check_line_count(lines, command, lines_per_port):
+def _fit_line_count(lines, command, lines_per_port):
     expected = 1
     if lines_per_port is not None:
         expected = lines_per_port
@@ -52,14 +52,14 @@ def _check_line_count(lines, command, lines_per_port):
 # Netmiko removes the line that shows the command. A PuTTY paste has it, so add it back.
 #   7060DX4-32-F#show interfaces Et1/1 phy detail | grep -i SN
 #   └── prompt ─┘└──────────── command ──────────────────────┘
-def format_output(prompt, command, lines, special, first, lines_per_port):
-    if special == "header":
+def format_output(prompt, command, lines, layout, first_port, lines_per_port):
+    if layout == "header":
         block = _trim_to_header(lines, command)
     else:
-        lines = _check_line_count(lines, command, lines_per_port)
+        lines = _fit_line_count(lines, command, lines_per_port)
         # In these tabs the formulas expect port 1's output on the first row, with no
         # command line above it.
-        if special == "skip_first_echo" and first:
+        if layout == "skip_first_echo" and first_port:
             block = lines
         else:
             block = [prompt + command] + lines

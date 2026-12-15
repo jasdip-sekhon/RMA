@@ -137,9 +137,9 @@ def _run(reply):
         sent.append(cmd)
         return reply(cmd)
 
-    steps = templates.TEMPLATES["800G-SONIC"]
-    outputs = main._run_steps(fake_connection(send_command), workbook, PROMPT, steps)
-    return workbook, sent, outputs
+    steps = templates.STEPS["800G-SONIC"]
+    port_outputs = main._run_steps(fake_connection(send_command), workbook, PROMPT, steps)
+    return workbook, sent, port_outputs
 
 
 def _fail_rows(workbook):
@@ -155,14 +155,14 @@ def _fail_rows(workbook):
 def test_sonic_saves_the_three_slow_tables_once_before_the_cages():
     # Each SONiC show command takes 0.3 to 6 s on the switch, for one port or all of
     # them. Run once and saved, each cage then greps its lines from the file in 0.09 s.
-    workbook, sent, outputs = _run(_fake_sonic_reply)
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
     assert sent[0] == "show interfaces counters fec-stats > /tmp/rma_fec.txt"
     assert sent[1] == "show interfaces status > /tmp/rma_status.txt"
     assert sent[2] == "show interfaces transceiver eeprom --dom > /tmp/rma_eeprom.txt"
 
 
 def test_sonic_runs_six_commands_on_each_of_64_cages_in_order():
-    workbook, sent, outputs = _run(_fake_sonic_reply)
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
     assert len(sent) == 3 + 6 * 64
     firsts = [sent[3], sent[67], sent[131], sent[195], sent[259], sent[323]]
     assert firsts == [
@@ -304,17 +304,17 @@ def _status_line_up(cage, lane):
 
 
 def test_sonic_ber_lanes_are_pasted_9_rows_per_cage():
-    workbook, sent, outputs = _run(_fake_sonic_reply)
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
     _check_lanes(workbook["Pre-FEC BER"], _fec_line_passing)
 
 
 def test_sonic_link_lanes_are_pasted_9_rows_per_cage():
-    workbook, sent, outputs = _run(_fake_sonic_reply)
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
     _check_lanes(workbook["Link Status"], _status_line_up)
 
 
 def test_sonic_sn_and_temperature_land_where_the_summary_reads():
-    workbook, sent, outputs = _run(_fake_sonic_reply)
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
     summary = workbook["Summary"]
     for k in range(64):
         row = 3 + 2 * k
@@ -343,7 +343,7 @@ def test_sonic_summary_has_the_400g_columns_plus_power():
 
 
 def test_sonic_power_is_rx_then_tx_16_lines_per_cage():
-    workbook, sent, outputs = _run(_fake_sonic_reply)
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
     worksheet = workbook["TX RX Power"]
     for k in range(64):
         echo_row = 2 + 17 * k
@@ -353,7 +353,7 @@ def test_sonic_power_is_rx_then_tx_16_lines_per_cage():
 
 
 def test_sonic_histogram_is_stacked_one_cage_after_another():
-    workbook, sent, outputs = _run(_fake_sonic_reply)
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
     worksheet = workbook["FEC Histogram"]
     command = "show interfaces counters fec-histogram Ethernet%d | cat"
     assert worksheet["G2"].value == PROMPT + command % 0
@@ -361,7 +361,7 @@ def test_sonic_histogram_is_stacked_one_cage_after_another():
 
 
 def test_sonic_empty_cage_keeps_later_cages_aligned():
-    workbook, sent, outputs = _run(_reply_cage3_empty)
+    workbook, sent, port_outputs = _run(_reply_cage3_empty)
     assert workbook["Serial Number"]["G7"].value == " "
     assert workbook["Serial Number"]["G9"].value == "        Vendor SN: SN04"
     power = workbook["TX RX Power"]
@@ -373,14 +373,14 @@ def test_sonic_empty_cage_keeps_later_cages_aligned():
 # ---------- Pass/Fail ----------
 
 def test_sonic_all_cages_passing_leaves_pass_fail_blank():
-    workbook, sent, outputs = _run(_fake_sonic_reply)
-    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    workbook, sent, port_outputs = _run(_fake_sonic_reply)
+    main._mark_failing_ports(workbook, port_outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == []
 
 
 def test_sonic_ber_power_link_and_fec_bin_failures_mark_their_cages():
-    workbook, sent, outputs = _run(_reply_four_failures)
-    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    workbook, sent, port_outputs = _run(_reply_four_failures)
+    main._mark_failing_ports(workbook, port_outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == [11, 21, 41, 51]
     summary = workbook["Summary"]
     notes = [summary["E11"].value, summary["E21"].value, summary["E41"].value,
@@ -395,8 +395,8 @@ def test_sonic_fec_bin_4_passes():
             result = "\n".join(_histogram(50, 4))
         return result
 
-    workbook, sent, outputs = _run(reply)
-    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    workbook, sent, port_outputs = _run(reply)
+    main._mark_failing_ports(workbook, port_outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == []
 
 
@@ -407,12 +407,12 @@ def test_sonic_hot_module_marks_its_cage_fail():
             result = "                Temperature: 70.5C"
         return result
 
-    workbook, sent, outputs = _run(reply)
-    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    workbook, sent, port_outputs = _run(reply)
+    main._mark_failing_ports(workbook, port_outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == [31]
 
 
 def test_sonic_empty_cage_is_not_failed_although_its_lanes_are_down():
-    workbook, sent, outputs = _run(_reply_cage3_empty)
-    main._mark_fails(workbook, outputs, checks.LIMITS["800G-SONIC"])
+    workbook, sent, port_outputs = _run(_reply_cage3_empty)
+    main._mark_failing_ports(workbook, port_outputs, checks.LIMITS["800G-SONIC"])
     assert _fail_rows(workbook) == []

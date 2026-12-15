@@ -11,7 +11,7 @@ from fakes import PORTS_800G, port_of
 
 def test_800g_master_tests_the_switch_ports_split_8_ways():
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["800G"])
-    cmds = excel.get_cmds_from_excel(workbook, "Result-2", "Test command!O3:O34")
+    cmds = excel.read_commands(workbook, "Result-2", "Test command!O3:O34")
     ports = []
     for i in range(len(cmds)):
         ports.append(port_of(cmds[i]))
@@ -20,7 +20,7 @@ def test_800g_master_tests_the_switch_ports_split_8_ways():
 
 def test_templates_200g_step6_expects_20_lines_per_port():
     # Step-6 formulas read every 21st row: a command line plus exactly 20 lines per port.
-    step = templates.TEMPLATES["200G"][5]
+    step = templates.STEPS["200G"][5]
     assert step.tab == "Step-6 (Line protocol)"
     assert step.lines_per_port == 20
 
@@ -107,7 +107,7 @@ def test_masters_have_no_pass_fail_typed_in():
 
 def _checks_of(key):
     found = []
-    steps = templates.TEMPLATES[key]
+    steps = templates.STEPS[key]
     for i in range(len(steps)):
         if steps[i].check is not None:
             found.append(steps[i].check)
@@ -188,7 +188,7 @@ def test_limits_have_one_row_per_template():
 
 def test_every_check_a_template_runs_has_its_limit_set():
     # A limit that is None (no spec yet) or left out (not measured) can't be used.
-    for key in templates.TEMPLATES:
+    for key in templates.STEPS:
         checks_run = _checks_of(key)
         for i in range(len(checks_run)):
             needed = LIMITS_USED[checks_run[i]]

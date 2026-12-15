@@ -102,7 +102,7 @@ def test_replay_400g_sample_gives_the_same_summary_inputs():
     outputs["show interfaces transceiver"] = _column_lines(sample["Step-5"], "D", 5, 136)
 
     result = openpyxl.load_workbook(templates.TEMPLATE_FILES["400G"])
-    main._run_steps(_fake_replay_switch(outputs), result, prompt, templates.TEMPLATES["400G"])
+    main._run_steps(_fake_replay_switch(outputs), result, prompt, templates.STEPS["400G"])
 
     compared, mismatches = _summary_mismatches(result, sample, ["C", "F", "G", "H", "I"])
     assert compared == 160
@@ -119,7 +119,7 @@ def test_replay_800g_sample_gives_the_same_summary_inputs():
                                    "show interfaces Et1/1 phy detail | grep -i SN"))
 
     result = openpyxl.load_workbook(templates.TEMPLATE_FILES["800G"])
-    main._run_steps(_fake_replay_switch(outputs), result, prompt, templates.TEMPLATES["800G"])
+    main._run_steps(_fake_replay_switch(outputs), result, prompt, templates.STEPS["800G"])
 
     compared, mismatches = _summary_mismatches(result, sample, ["C", "F", "G"])
     assert compared == 96

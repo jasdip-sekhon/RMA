@@ -151,12 +151,12 @@ def test_mark_fails_writes_fail_and_the_note_on_each_failing_ports_row():
     assert worksheet["E3"].value is None
 
 
-# ---------- get_cmds_from_excel (real templates) ----------
+# ---------- read_commands (real templates) ----------
 
 def test_get_cmds_200g_step1_reads_32_ports_in_order():
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["200G"])
-    step = templates.TEMPLATES["200G"][0]
-    cmds = excel.get_cmds_from_excel(workbook, step.tab, step.commands)
+    step = templates.STEPS["200G"][0]
+    cmds = excel.read_commands(workbook, step.tab, step.command_cells)
     assert len(cmds) == 32
     assert cmds[0] == "show interfaces Et1/1 phy detail | grep -i SN"
     assert cmds[31] == "show interfaces Et32/1 phy detail | grep -i SN"
@@ -164,7 +164,7 @@ def test_get_cmds_200g_step1_reads_32_ports_in_order():
 
 def test_get_cmds_400g_step4_follows_references_to_meta_tab():
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["400G"])
-    cmds = excel.get_cmds_from_excel(workbook, "Step-4 ", "B3:B34")
+    cmds = excel.read_commands(workbook, "Step-4 ", "B3:B34")
     assert len(cmds) == 32
     assert cmds[0] == "show interfaces Et1/1 phy detail | grep -i Pre-FEC"
     for i in range(len(cmds)):
@@ -173,7 +173,7 @@ def test_get_cmds_400g_step4_follows_references_to_meta_tab():
 
 def test_get_cmds_reads_commands_from_the_tab_named_in_the_range():
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES["800G"])
-    cmds = excel.get_cmds_from_excel(workbook, "Result-2", "Test command!O3:O34")
+    cmds = excel.read_commands(workbook, "Result-2", "Test command!O3:O34")
     assert len(cmds) == 32
     assert cmds[0] == "show interfaces Et1/1-$ transceiver dom | grep -i case"
     assert cmds[31] == "show interfaces Et62/1-$ transceiver dom | grep -i case"

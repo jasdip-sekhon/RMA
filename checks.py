@@ -149,13 +149,13 @@ def _failures(output, limits):
     return failed
 
 
-def _worst_by_port(failed, empty):
+def _worst_by_port(failed, empty_ports):
     # Each failing port's worst reading of each kind: {position: {label: (badness, note)}}.
     # Dicts keep the order they were filled in, so the kinds stay in test order.
     kept = {}
     for i in range(len(failed)):
         position, label, badness, note = failed[i]
-        if position not in empty:
+        if position not in empty_ports:
             worst = kept.setdefault(position, {})
             if label not in worst or badness > worst[label][0]:
                 worst[label] = (badness, note)
@@ -171,22 +171,22 @@ def _note_text(worst):
     return "; ".join(parts)
 
 
-def failing_ports(outputs, limits):
+def failing_ports(port_outputs, limits):
     # The failing positions in order, and a note for each saying why.
-    empty = []
+    empty_ports = []
     failed = []
-    for i in range(len(outputs)):
-        output = outputs[i]
+    for i in range(len(port_outputs)):
+        output = port_outputs[i]
         if output.check == "module":
             # With no module the SN grep prints less than a full block, but the link and
             # BER lines still print. A port with no module is left blank, not failed.
             if len(output.lines) < output.lines_per_port:
-                empty.append(output.position)
+                empty_ports.append(output.position)
         else:
-            failed = failed + _failures(output, limits)
-    kept = _worst_by_port(failed, empty)
-    positions = sorted(kept)
+            failed.extend(_failures(output, limits))
+    worst = _worst_by_port(failed, empty_ports)
+    positions = sorted(worst)
     notes = []
     for i in range(len(positions)):
-        notes.append(_note_text(kept[positions[i]]))
+        notes.append(_note_text(worst[positions[i]]))
     return positions, notes
