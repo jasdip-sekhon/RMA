@@ -1,5 +1,5 @@
 @echo off
-rem Runs the overnight 800G RMA test on the SONiC switch, which allows FEC bins 0 to 5. Double-click this file to start it.
+rem Runs the end of an overnight 800G RMA test on the SONiC switch, which allows FEC bins 0 to 5. Double-click this file to start it.
 
 rem Run from this file's folder, so main.py finds the templates.
 cd /d "%~dp0"

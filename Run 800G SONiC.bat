@@ -1,5 +1,5 @@
 @echo off
-rem Runs the 800G RMA test on the SONiC switch. Double-click this file to start it.
+rem Runs the 800G RMA test on the SONiC switch: a single test, or the start or end of a short one. SONiC never clears its counters. Double-click this file to start it.
 
 rem Run from this file's folder, so main.py finds the templates.
 cd /d "%~dp0"

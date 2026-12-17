@@ -70,31 +70,80 @@ def _mark_failing_ports(workbook, port_outputs, limits):
     print(str(len(positions)) + " port(s) failed and are marked Fail in the Summary")
 
 
+def _clears_counters(template_key):
+    steps = templates.STEPS[template_key]
+    clears = False
+    for i in range(len(steps)):
+        if steps[i].clears is True:
+            clears = True
+    return clears
+
+
+def _usage():
+    clearing = []
+    never_clearing = []
+    for key in templates.TEMPLATE_FILES:
+        if _clears_counters(key) is True:
+            clearing.append(key)
+        else:
+            never_clearing.append(key)
+    return ("usage: python main.py " + "|".join(clearing) + " initial|final, "
+            + "|".join(never_clearing) + ", or " + "|".join(checks.OVERNIGHT) + " overnight")
+
+
 def _parse_args():
+    # A switch that clears counters must be told the run, never assume it: a forgotten
+    # "final" would clear them mid-test. One that never clears takes no word.
     args = sys.argv[1:]
-    normal = len(args) == 1 and args[0] in templates.TEMPLATE_FILES
-    overnight = len(args) == 2 and args[0] in checks.OVERNIGHT and args[1] == "overnight"
-    if not normal and not overnight:
-        raise SystemExit("usage: python main.py " + "|".join(templates.TEMPLATE_FILES)
-                         + ", or " + "|".join(checks.OVERNIGHT) + " overnight")
-    return args[0], overnight
+    valid = False
+    run = None
+    if len(args) == 2 and args[1] == "overnight":
+        valid = args[0] in checks.OVERNIGHT
+        run = "overnight"
+    elif len(args) == 2 and (args[1] == "initial" or args[1] == "final"):
+        valid = args[0] in templates.TEMPLATE_FILES and _clears_counters(args[0]) is True
+        run = args[1]
+    elif len(args) == 1:
+        valid = args[0] in templates.TEMPLATE_FILES and _clears_counters(args[0]) is False
+    else:
+        pass   # Anything else is a mistake, and gets the usage message below.
+    if valid is False:
+        raise SystemExit(_usage())
+    return args[0], run
 
 
-def _run_on_switch(template_key, workbook):
+def _steps_to_run(template_key, run):
+    # The test clears the counters once, at T=0. A final or overnight run reads the
+    # Pre-FEC BER and FEC bins counted since then, so it must not clear them again.
+    all_steps = templates.STEPS[template_key]
+    steps = []
+    for i in range(len(all_steps)):
+        step = all_steps[i]
+        if step.clears is False:
+            steps.append(step)   # Runs on every run
+        elif run == "initial":
+            steps.append(step)   # Clears the counters at T=0
+        else:
+            pass                 # A final or overnight run leaves the clear out
+    return steps
+
+
+def _run_on_switch(template_key, run, workbook):
+    steps = _steps_to_run(template_key, run)
     connection = ssh.create_connection(SWITCHES[template_key])
     try:
         prompt = ssh.get_prompt(connection)
-        port_outputs = _run_steps(connection, workbook, prompt, templates.STEPS[template_key])
+        port_outputs = _run_steps(connection, workbook, prompt, steps)
     finally:
         ssh.close(connection)
     return port_outputs
 
 
-def _save_copy(template_key, overnight, workbook):
+def _save_copy(template_key, run, workbook):
     RESULTS_FOLDER.mkdir(parents=True, exist_ok=True)
     name = template_key
-    if overnight:
-        name = name + "-overnight"
+    if run is not None:
+        name = name + "-" + run
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     result_file = RESULTS_FOLDER / (name + "_" + timestamp + ".xlsx")
     workbook.save(result_file)
@@ -103,11 +152,12 @@ def _save_copy(template_key, overnight, workbook):
 
 
 def main():
-    template_key, overnight = _parse_args()
+    template_key, run = _parse_args()
     workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[template_key])
-    port_outputs = _run_on_switch(template_key, workbook)
-    _mark_failing_ports(workbook, port_outputs, checks.limits_for(template_key, overnight))
-    result_file = _save_copy(template_key, overnight, workbook)
+    port_outputs = _run_on_switch(template_key, run, workbook)
+    limits = checks.limits_for(template_key, run == "overnight")
+    _mark_failing_ports(workbook, port_outputs, limits)
+    result_file = _save_copy(template_key, run, workbook)
     os.startfile(result_file)
 
 

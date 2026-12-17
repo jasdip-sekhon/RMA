@@ -190,6 +190,16 @@ LIMITS_USED = {"ber": ["ber"], "sonic_ber": ["ber"], "dom": ["temp_c", "power_db
                "sonic_link": [], "module": []}
 
 
+def test_only_the_steps_that_clear_counters_are_marked_clears():
+    for key in templates.STEPS:
+        workbook = openpyxl.load_workbook(templates.TEMPLATE_FILES[key])
+        steps = templates.STEPS[key]
+        for i in range(len(steps)):
+            cmds = excel.read_commands(workbook, steps[i].tab, steps[i].command_cells)
+            clears = cmds[0].startswith("clear ")
+            assert steps[i].clears == clears, key + " " + steps[i].tab
+
+
 def test_limits_have_one_row_per_template():
     assert sorted(checks.LIMITS) == sorted(templates.TEMPLATE_FILES)
 

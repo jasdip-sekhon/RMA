@@ -18,6 +18,7 @@ class Step:
     layout: Optional[str] = None        # "skip_first_echo", "header" or "columns"
     lines_per_port: Optional[int] = 1   # Exact lines per port, or None for any length
     check: Optional[str] = None         # What checks.py judges in the output, if anything
+    clears: bool = False                # Resets BER and FEC bins, so only initial runs do it
 
 
 # The tool writes "Fail" and a note saying why for each failing port. Row 2 is the first
@@ -33,7 +34,7 @@ STEPS = {
     "200G": [
         #    tab                       cells     paste layout             lines check
         Step("Step-1 (SN)",            "B3:B34", "G2", None,              1,  "module"),    # N2 = G3 .. G65
-        Step("Step-2 (Clear status)",  "B3:B34", None, None),                               # Clears counters
+        Step("Step-2 (Clear status)",  "B3:B34", None, None, clears=True),
         Step("Step-3 (Link Status)",   "B3:B34", "G2", None,              1,  "link"),      # O2 = G3 .. G65
         Step("Step-4 (Pre-FEC BER)",   "B3:B34", "G2", None,              1,  "ber"),       # O2 = G3 .. G65
         Step("Step-5 (DOM)",           "A5:A5",  "D5", "header",          1,  "dom"),       # No formulas
@@ -42,7 +43,7 @@ STEPS = {
     "400G": [
         #    tab        cells     paste layout             lines check
         Step("Step-1",  "B3:B34", "G2", None,              1,    "module"),     # N2 = G3 .. G65
-        Step("Step-2",  "B3:B34", None, None),                                  # Clears counters
+        Step("Step-2",  "B3:B34", None, None, clears=True),
         Step("Step-3",  "B2:B2",  "G2", "header",          1,    "connected"),  # O2 = G3 .. G34, one table
         Step("Step-4 ", "B3:B34", "G2", None,              1,    "ber"),        # O2 = G3 .. G65
         Step("Step-5",  "A5:A5",  "D5", "header",          1,    "dom"),        # No formulas
@@ -51,7 +52,7 @@ STEPS = {
     ],
     "800G": [
         #    tab             cells                  paste layout     lines check
-        Step("Test command", "B3:B34",              None, None),                            # Clears counters
+        Step("Test command", "B3:B34",              None, None, clears=True),
         Step("Result-1",     "Test command!D3:D34", "B2", None,      8,    "ber"),
         Step("Result-1",     "Test command!H3:H34", "F2", None,      8,    "link"),
         Step("Result-1",     "Test command!M3:M34", "K2", None,      8,    "snr"),

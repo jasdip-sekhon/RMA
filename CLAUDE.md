@@ -35,9 +35,8 @@ connects to it for a quick SSH check. See *SONiC (800G-SONIC)* below.
 - **Output identical to a manual paste.** Same rows, same echo lines, same order as a
   PuTTY paste, so the workbook's fixed-position formulas keep working (see
   *Paste format rules*).
-- **Never overwrite the template.** Save a new `<key>_<YYYYmmdd_HHMMSS>.xlsx`
-  (`<key>-overnight_...` for an overnight run) (e.g.
-  `200G_20261123_143005.xlsx`) in `RESULTS_FOLDER` (`Documents\RMA results`), then open it
+- **Never overwrite the template.** Save a new `<key>-<run>_<YYYYmmdd_HHMMSS>.xlsx`
+  (e.g. `200G-initial_20261123_143005.xlsx`, or `800G-SONIC_...` with no run word) in `RESULTS_FOLDER` (`Documents\RMA results`), then open it
   in Excel; the masters in `templates/` are only ever read.
 - **Fail loudly, no retries.** Any connection, enable, or command failure raises an
   ordinary exception (naming the host or command) that stops the run with a traceback.
@@ -46,9 +45,11 @@ connects to it for a quick SSH check. See *SONiC (800G-SONIC)* below.
 - **Mark failing ports.** Write `Fail` in the Summary's Pass/Fail column for each port
   that fails a spec. Leave passing ports and ports with no module blank.
 - **Support all four templates:** 200G (TH4), 400G (DX5), 800G (TH5) and 800G-SONIC
-  (SN5640), chosen on the command line (`python main.py 200G`); the file comes from
-  `TEMPLATE_FILES`. The usage message lists the keys from `TEMPLATE_FILES`, and the
-  keys of `checks.OVERNIGHT`, which also take `overnight` (`python main.py 800G overnight`).
+  (SN5640), chosen on the command line (`python main.py 200G initial`); the file comes
+  from `TEMPLATE_FILES`. A key with a `clears=True` step must take `initial` or `final`,
+  with no default, so a forgotten word can't clear the counters in the middle of a long
+  test. A key with none (800G-SONIC) takes no word, since both would send the same
+  commands. The keys of `checks.OVERNIGHT` also take `overnight`.
 
 ### Environment
 
@@ -63,10 +64,10 @@ connects to it for a quick SSH check. See *SONiC (800G-SONIC)* below.
 ### Run flow
 
 ```
-python main.py 200G | 400G | 800G
+python main.py 200G|400G|800G initial|final,  800G-SONIC,  or 800G|800G-SONIC overnight
         │
         ▼
-_parse_args()                        key, overnight; anything else → usage message (SystemExit)
+_parse_args()                        key, run; anything else → usage message (SystemExit)
         │
         ▼
 load_workbook(TEMPLATE_FILES[key])   formulas kept; original never written
@@ -76,7 +77,10 @@ create_connection(SWITCHES[key])     one session for the whole run
 get_prompt(connection)               e.g. "7060DX4-32-F#"
         │
         ▼
-_run_steps: for each step (a Step dataclass) in STEPS[key]:       in run order
+_steps_to_run(key, run)              STEPS[key], minus the clears=True rows unless initial
+        │
+        ▼
+_run_steps: for each step (a Step dataclass) in those steps:      in run order
     cmds = read_commands(wb, step.tab, step.command_cells)    commands may name a tab
     for j in range(len(cmds)):
         lines = run(connection, cmds[j])      timeout → RuntimeError naming the command
@@ -91,10 +95,10 @@ _run_steps: for each step (a Step dataclass) in STEPS[key]:       in run order
 ssh.close(connection)                in finally
         │
         ▼
-_mark_failing_ports(workbook, port_outputs, limits_for(key, overnight))  → failing_ports → mark_fails
+_mark_failing_ports(workbook, port_outputs, limits_for(key, run == "overnight"))  → failing_ports → mark_fails
         │
         ▼
-save RESULTS_FOLDER/<key>_<YYYYmmdd_HHMMSS>.xlsx
+save RESULTS_FOLDER/<key>[-<run>]_<YYYYmmdd_HHMMSS>.xlsx
         │
         ▼
 os.startfile(result_file)            opens it in Excel, which must save it once
@@ -367,10 +371,17 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
     no module, and is never marked `Fail`, even though its link reads down.
 - `"connected"` and `"dom"` are tables of every port, so each line's `EtN/` gives the
   port. That equals the position only because 200G and 400G test ports 1 to 32 in order.
-- **Overnight runs** (`python main.py 800G overnight`, `Run 800G overnight.bat`, and the
-  same for `800G-SONIC`) judge with `checks.limits_for(key, True)`: the rate's `LIMITS`
-  row with `checks.OVERNIGHT` laid over it. Overnight allows 800G FEC bins 0 to 5
-  (`fec_bin` 6). 400G has no overnight rule. The masters' yellow rules stay at the normal
+- **Three runs** (`initial`, `final`, `overnight`), each with its own launcher, `Run 800G
+  initial.bat` and so on. The test procedure clears the counters once at T=0 and collects
+  at T=final. `clear phy counters` resets the Pre-FEC BER (an average since the clear) and
+  the FEC histogram, checked on the 800G switch. So only `initial` runs the steps marked
+  `clears=True` (200G and 400G Step-2, 800G's first `Test command` row), and `final` and
+  `overnight` collect what built up since. SONiC has no clear step, so it takes no
+  `initial` or `final` word: `Run 800G SONiC.bat` runs `python main.py 800G-SONIC`.
+- **Overnight runs** (800G and 800G-SONIC) judge with `checks.limits_for(key, True)`: the
+  rate's `LIMITS` row with `checks.OVERNIGHT` laid over it. Overnight allows 800G FEC
+  bins 0 to 5 (`fec_bin` 6). 200G and 400G have no overnight rule, so their long tests
+  end with `final`. The masters' yellow rules stay at the normal
   limit, so a bin 5 line is yellow on an overnight run although its port isn't `Fail`.
 - Positions count in test order, so Summary row = position + 1 on every template.
 - Passing ports and ports with no module stay blank. A person can type over any cell.
@@ -393,6 +404,14 @@ The output must look like a PuTTY paste, row for row; formulas read it by fixed 
   G and H) are blank for a cage whose `Serial Number` value is blank, and its down lanes
   in the pasted `Link Status` output are not yellow.
 - SONiC's `FEC_PRE_BER` is a live rate, so there is no clear-counters step.
+- SONiC's FEC histogram counts from the moment the port's link comes up, so T=0 is when
+  the module is plugged in. On 2026-12-17, Ethernet32's Bin0 matched the seconds since its
+  last link-up in the syslog (Nov 30 11:26:55) to within 48 s of 17 days, on a switch up
+  since August. SONiC 202411 has no clear for it: `show interfaces counters
+  fec-histogram` reads the raw hardware counters, and only newer releases make
+  `sonic-clear counters` hide them. Never run `sonic-clear counters` as admin on this box.
+  It saves a per-user snapshot, and while that exists `fec-stats` drops its
+  `FEC_PRE_BER` columns, which breaks the `sonic_ber` check. `portstat -d` removes it.
 - Every SONiC `show` command is slow on the switch, and just as slow for all 514
   interfaces as for one: `fec-stats` about 6 s, `interfaces status` 1.4 s, `transceiver
   eeprom` 0.6 to 0.9 s, `fec-histogram` 0.3 s. Netmiko adds only about 0.09 s. So the
