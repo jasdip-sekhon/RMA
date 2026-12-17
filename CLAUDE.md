@@ -254,10 +254,11 @@ file never has to be chased backwards into another.
   Avoid semicolons, colon chains and clipped labels like "Note:". Read it over once
   against the 7 Cs (clear, concise, concrete, correct, coherent, complete, courteous) as
   a final check. *(Google developer documentation style guide; plain language, ISO 24495-1)*
-- **The README is for the people who run the tool.** Order it the way they work through
-  it: what it is, what you need, setting up a new PC, running it, the output, what to do
-  when something goes wrong, tests, then the file layout. Design detail stays in this
-  file. *(README best practice)*
+- **The README is for the people who run the tool, and stays short.** Order it the way
+  they work through it: what it is, setting up a new PC, running it, the output, and what
+  to do when something goes wrong. It ends with a short note for developers: how to run
+  the tests, and a pointer to this file. The file layout, design detail and specs stay
+  here. *(README best practice)*
 - **Concrete and correct.** Use real commands, file names and error messages, and check
   each one against the code or a real run before writing it down.
 - **No secrets, and no facts copied from the code.** No passwords. Point to where a fact
